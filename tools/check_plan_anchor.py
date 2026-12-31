@@ -15,6 +15,8 @@ from __future__ import annotations
 import argparse
 import csv
 import fnmatch
+import hashlib
+import json
 import os
 import re
 import subprocess
@@ -45,7 +47,13 @@ VALID_BLOCKER_STATUSES = {"open", "resolved", "closed"}
 AI_APPROVERS = {
     "ai", "agent", "assistant", "bot", "lead", "automation", "llm",
     "ai agent", "claude", "codex", "deepseek", "模型", "助手", "机器人",
+    "workbuddy", "raccoon", "gpt", "gemini", "copilot", "cursor", "aider",
+    "openai", "anthropic",
 }
+APPROVAL_DIR_ENV = "CAISHUI_APPROVAL_DIR"
+APPROVAL_LEDGER_NAME = "approvals.json"
+VALID_APPROVAL_STATUSES = {"passed", "revoked"}
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 BANNED_MANIFEST_NAMES = {
     "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock",
 }
@@ -95,6 +103,22 @@ def path_allowed(path: str, patterns: list[str]) -> bool:
         elif fnmatch.fnmatchcase(path, pattern):
             return True
     return False
+
+
+def approval_dir_path() -> Path:
+    """人工批准记录目录默认在仓库外：D:\\caishui-approval。"""
+    override = os.environ.get(APPROVAL_DIR_ENV, "").strip()
+    if override:
+        return Path(override).expanduser().resolve()
+    return (ROOT.parent.parent / "caishui-approval").resolve()
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def read_text(path: Path) -> str:
@@ -348,6 +372,159 @@ def validate_deliverables(
         if item_id not in by_id:
             report.error(f"DELIVERABLES.csv 缺少必需交付物行：{item_id}")
     return by_id
+
+
+def validate_approval_ledger(
+    ledger: Any, ledger_path: Path, report: CheckReport
+) -> dict[str, dict[str, Any]]:
+    if not isinstance(ledger, dict):
+        report.error(f"外部批准记录必须是 JSON 对象：{ledger_path}")
+        return {}
+    if ledger.get("schema_version") != 1:
+        report.error(f"外部批准记录 schema_version 必须为 1：{ledger_path}")
+    records = ledger.get("approvals")
+    if not isinstance(records, list):
+        report.error(f"外部批准记录 approvals 必须是数组：{ledger_path}")
+        return {}
+    latest: dict[str, dict[str, Any]] = {}
+    seen_ids: set[str] = set()
+    for index, record in enumerate(records, start=1):
+        if not isinstance(record, dict):
+            report.error(f"外部批准记录 approvals[{index}] 结构错误")
+            continue
+        approval_id = str(record.get("approval_id", "")).strip()
+        item_id = str(record.get("item_id", "")).strip()
+        status = str(record.get("status", "")).strip()
+        approver = str(record.get("approver", "")).strip()
+        approved_at = str(record.get("approved_at", "")).strip()
+        if not approval_id:
+            report.error(f"外部批准记录 approvals[{index}] 缺少 approval_id")
+        elif approval_id in seen_ids:
+            report.error(f"外部批准记录重复 approval_id：{approval_id}")
+        seen_ids.add(approval_id)
+        if not item_id:
+            report.error(f"外部批准记录 approvals[{index}] 缺少 item_id")
+        if status not in VALID_APPROVAL_STATUSES:
+            report.error(f"外部批准记录 {approval_id or index} 状态非法：{status}")
+        if not approver:
+            report.error(f"外部批准记录 {approval_id or index} 缺少 approver")
+        elif approver.lower() in AI_APPROVERS:
+            report.error(
+                f"外部批准记录 {approval_id or index} 的 approver 是 AI/代理（{approver}），拒绝"
+            )
+        if not approved_at:
+            report.error(f"外部批准记录 {approval_id or index} 缺少 approved_at")
+        else:
+            try:
+                date.fromisoformat(approved_at)
+            except ValueError:
+                report.error(
+                    f"外部批准记录 {approval_id or index} approved_at 不是 YYYY-MM-DD：{approved_at}"
+                )
+        for field in ("artifact_hashes", "evidence_hashes"):
+            mapping = record.get(field)
+            if not isinstance(mapping, dict) or not mapping:
+                report.error(f"外部批准记录 {approval_id or index} 缺少非空 {field}")
+                continue
+            for rel, digest in mapping.items():
+                if not isinstance(rel, str) or not safe_rel(rel):
+                    report.error(
+                        f"外部批准记录 {approval_id or index} 的 {field} 路径非法：{rel!r}"
+                    )
+                if not isinstance(digest, str) or not SHA256_RE.fullmatch(digest.lower()):
+                    report.error(
+                        f"外部批准记录 {approval_id or index} 的 {field}[{rel}] 不是 SHA-256"
+                    )
+        # 同一 item_id 允许多条历史记录；按文件顺序以最后一条为准（追加新批准，不覆盖历史）。
+        if item_id and status in VALID_APPROVAL_STATUSES:
+            latest[item_id] = record
+    return latest
+
+
+def validate_external_approvals(
+    by_id: dict[str, dict[str, str]],
+    anchor: dict[str, Any],
+    report: CheckReport,
+    skip_external_approval: bool,
+) -> None:
+    approved = anchor.get("gates", {}).get("approved_status", "passed")
+    passed_ids = sorted(
+        item_id for item_id, row in by_id.items() if row.get("status") == approved
+    )
+    if not passed_ids:
+        return
+    if skip_external_approval:
+        report.warn(
+            "已显式跳过工作区外人工批准记录校验（仅限 CI；必须由远端人工 PR 审阅兜底）"
+        )
+        return
+
+    ledger_path = approval_dir_path() / APPROVAL_LEDGER_NAME
+    if not ledger_path.is_file():
+        report.error(
+            f"存在 passed 交付物但找不到工作区外批准记录：{ledger_path}；"
+            "请由人类运行 tools/record_approval.py 写入"
+        )
+        return
+    try:
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        report.error(f"读取工作区外批准记录失败：{ledger_path}：{exc}")
+        return
+    latest = validate_approval_ledger(ledger, ledger_path, report)
+
+    for item_id in passed_ids:
+        row = by_id[item_id]
+        record = latest.get(item_id)
+        if record is None:
+            report.error(f"{item_id} 标 {approved} 但工作区外批准记录中没有该交付物：{ledger_path}")
+            continue
+        if str(record.get("status", "")).strip() != approved:
+            report.error(
+                f"{item_id} 最新外部批准记录状态为 {record.get('status')!r}，不是 {approved}"
+            )
+            continue
+        if str(record.get("approver", "")).strip() != row["approver"]:
+            report.error(
+                f"{item_id} 的 DELIVERABLES.csv approver（{row['approver']}）"
+                f"与外部批准记录（{record.get('approver')}）不一致"
+            )
+        if str(record.get("approved_at", "")).strip() != row["approved_at"]:
+            report.error(
+                f"{item_id} 的 DELIVERABLES.csv approved_at（{row['approved_at']}）"
+                f"与外部批准记录（{record.get('approved_at')}）不一致"
+            )
+
+        def compare_hashes(
+            label: str, paths: list[str], mapping: Any
+        ) -> None:
+            if not isinstance(mapping, dict):
+                report.error(f"{item_id} 外部批准记录缺少 {label}哈希映射")
+                return
+            recorded = {
+                str(path).replace("\\", "/"): str(digest).lower()
+                for path, digest in mapping.items()
+                if isinstance(path, str) and isinstance(digest, str)
+            }
+            expected = set(paths)
+            present = set(recorded)
+            for path in sorted(expected - present):
+                report.error(f"{item_id} 外部批准记录缺少{label}哈希：{path}")
+            for path in sorted(present - expected):
+                report.error(f"{item_id} 外部批准记录包含未登记的{label}：{path}")
+            for path in sorted(expected & present):
+                target = ROOT / path
+                if not target.is_file():
+                    report.error(f"{item_id} 外部批准记录中的{label}不存在：{path}")
+                    continue
+                actual = sha256_file(target)
+                if actual != recorded[path]:
+                    report.error(
+                        f"{item_id} 的{label}哈希与外部批准记录不一致（批准后被修改）：{path}"
+                    )
+
+        compare_hashes("产物", split_refs(row["artifact"]), record.get("artifact_hashes"))
+        compare_hashes("证据", split_refs(row["evidence"]), record.get("evidence_hashes"))
 
 
 def validate_gate_dependencies(
@@ -627,7 +804,11 @@ def check_diff_scope(diff_base: str, report: CheckReport) -> None:
             )
 
 
-def run_checks(staged: bool, diff_base: str | None = None) -> CheckReport:
+def run_checks(
+    staged: bool,
+    diff_base: str | None = None,
+    skip_external_approval: bool = False,
+) -> CheckReport:
     report = CheckReport()
     anchor = load_anchor(report)
     if anchor is None:
@@ -638,6 +819,7 @@ def run_checks(staged: bool, diff_base: str | None = None) -> CheckReport:
     deliverable_rows = read_csv_rows(DELIVERABLES_REL, DELIVERABLES_FIELDS, report)
     trace_rows = read_csv_rows(TRACE_REL, TRACE_FIELDS, report)
     by_id = validate_deliverables(deliverable_rows, anchor, report)
+    validate_external_approvals(by_id, anchor, report, skip_external_approval)
     validate_gate_dependencies(by_id, anchor, report)
     validate_trace(trace_rows, anchor, tables, by_id, report)
 
@@ -664,9 +846,14 @@ def main(argv: list[str] | None = None) -> int:
         metavar="REF",
         help="服务端 CI 语义：额外按 REF 提交中的锚检查 REF...HEAD 的变更路径范围",
     )
+    parser.add_argument(
+        "--skip-external-approval",
+        action="store_true",
+        help="仅限 CI：跳过工作区外人工批准记录校验（由远端人工 PR 审阅兜底）",
+    )
     args = parser.parse_args(argv)
     try:
-        report = run_checks(args.staged, args.diff_base)
+        report = run_checks(args.staged, args.diff_base, args.skip_external_approval)
     except Exception as exc:  # 兜底：脚本自身崩溃也必须阻断提交
         print(f"计划锚检查异常（已阻断）：{type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
@@ -691,6 +878,8 @@ def main(argv: list[str] | None = None) -> int:
         mode = "（staged）"
     if args.diff_base:
         mode = f"（diff-base {args.diff_base}）"
+    if args.skip_external_approval:
+        mode += "（已跳过工作区外批准记录，CI 模式）"
     print(f"计划锚检查通过{mode}。{task}")
     return 0
 
