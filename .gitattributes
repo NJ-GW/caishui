@@ -1,0 +1,12 @@
+# 统一使用 LF，避免 Windows 下脚本/锚数据出现 CRLF 差异
+* text=auto eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.toml text eol=lf
+*.csv text eol=lf
+*.dbml text eol=lf
+*.html text eol=lf
+*.css text eol=lf
+*.js text eol=lf
+*.sh text eol=lf
+.githooks/* text eol=lf

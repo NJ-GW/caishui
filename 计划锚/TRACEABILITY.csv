@@ -1,0 +1,6 @@
+trace_id,page_id,page_name,object_key,table_name,field_name,ui_element,action_or_input,role,state,validation_or_guard,source_ref,acceptance_ref,status,notes
+IA-1-000,IA-1,全局信息架构（入口与导航骨架）,页面对象,,,,,,,,,,pending,D-6 全局 IA 占位；待 D-2/D-3/D-4 冻结后按角色与页面对象绑定；当前不作为契约
+S1-1-000,S1-1,数据接入/覆盖度/导入报告,页面对象,,,,,,,,,,pending,D-6 屏 1 占位；待 D-2 字段与 D-3 导入协议冻结后绑定；当前不作为契约
+S1-2-000,S1-2,未开票收入核对底稿,页面对象,,,,,,,,,,pending,D-6 屏 2 占位；待 D-2 字段与 D-5 calc_s1 契约冻结后绑定；当前不作为契约
+S1-3-000,S1-3,差异明细与归因（含复核流转）,页面对象,,,,,,,,,,pending,D-6 屏 3 占位；待 D-2 差异行与 D-4 状态机/权限冻结后绑定；当前不作为契约
+S1-4-000,S1-4,申报指导单,页面对象,,,,,,,,,,pending,D-6 屏 4 占位；待 D-2 filing_guidances/lines 与 D-5 模板契约冻结后绑定；当前不作为契约

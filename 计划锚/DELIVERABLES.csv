@@ -1,0 +1,12 @@
+id,kind,title,plan_ref,artifact,status,approver,approved_at,evidence,notes
+D-1,design,S1 概念 ERD 与范围单,开工计划_v0.3.md:115,设计/S1/02_概念ERD.md,draft,,,,既有草稿 v0.1；尚未逐表复审与冻结；需与 D-2 一并评审
+D-2,design,S1 数据模型与字段字典（20 表）,开工计划_v0.3.md:116,设计/S1/03_schema.dbml;设计/S1/03_数据字典.md,draft,,,,既有草稿 v0.1；数据字典仍标注待样本核对；字段/租户键/表样须 D12-REVIEW 复审
+D-3,design,数据接入协议与字段映射,开工计划_v0.3.md:117,设计/S1/06_数据接入协议.md,not_started,,,,待出；包含导入信封/三源模板/错误码/幂等/模板版本；依赖 D-2 字段定稿
+D-4,design,权限与审计规格,开工计划_v0.3.md:118,设计/S1/05_状态机与权限审计.md,not_started,,,,待出；S1 实现四角色/customer_scope/append-only audit_logs
+D-5,design,规则与参数契约及规则引擎 ADR,开工计划_v0.3.md:119,设计/S1/08_规则与参数契约.md;设计/S1/09_规则引擎ADR.md,not_started,,,,待出；S1 不建 rules/rule_versions/policy_parameters/rule_runs；需 Zen spike ADR 与税务师确认
+D-6,design,可点击原型 v0（全局 IA + S1 四屏）,开工计划_v0.3.md:120-124,prototype/D6/index.html,not_started,,,,只能 D-2/D-3 passed 后开始；纯静态 HTML/CSS/JS；字段经 TRACEABILITY.csv 绑定 DBML；用户评审后才可 passed
+D-7,design,设计评审与冻结,开工计划_v0.3.md:127-136,计划锚/EVIDENCE/D-7-设计评审记录.md,not_started,,,,D-1 至 D-6 全通过且 blockers 关闭后才可评审；通过后打 S1-design-v0.1 标签
+W-1,delivery,W1 数据进得来、算得对,开工计划_v0.3.md:184-205,待 W-1 任务卡确认,not_started,,,,D-1 至 D-7 全 passed 前不得开始；S1 实现用 Django+PostgreSQL 最小页面
+W-2,delivery,W2 底稿算得出、说得清,开工计划_v0.3.md:184-205,待 W-2 任务卡确认,not_started,,,,D-1 至 D-7 全 passed 前不得开始
+W-3,delivery,W3 申报指导可导出,开工计划_v0.3.md:184-205,待 W-3 任务卡确认,not_started,,,,D-1 至 D-7 全 passed 前不得开始
+W-4,delivery,W4 验收与回归闭环,开工计划_v0.3.md:184-205,待 W-4 任务卡确认,not_started,,,,D-1 至 D-7 全 passed 前不得开始；硬门槛与黄金用例验收

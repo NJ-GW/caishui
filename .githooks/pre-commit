@@ -1,0 +1,25 @@
+#!/bin/sh
+# S1 计划锚 pre-commit 闸门：钩子失败即阻断提交；不要用 --no-verify 绕过。
+set -eu
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+if [ -n "${PYTHON:-}" ]; then
+  PY="$PYTHON"
+elif command -v python >/dev/null 2>&1; then
+  PY="python"
+elif command -v python3 >/dev/null 2>&1; then
+  PY="python3"
+elif command -v py >/dev/null 2>&1; then
+  PY="py -3"
+else
+  echo "plan-anchor: 未找到 Python，无法执行计划锚检查；提交已阻断。" >&2
+  exit 1
+fi
+
+# 不要用未加引号的 $PY 拼命令；分别处理 py -3 与普通可执行文件。
+if [ "$PY" = "py -3" ]; then
+  exec py -3 tools/check_plan_anchor.py --staged
+else
+  exec "$PY" tools/check_plan_anchor.py --staged
+fi

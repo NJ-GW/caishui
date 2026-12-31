@@ -1,0 +1,97 @@
+schema_version = 1
+anchor_version = "0.1.0"
+updated_at = "2026-12-31"
+phase = "设计冻结"
+status = "active"
+
+[authority]
+# S1 范围/顺序/技术栈的唯一权威。改计划必须先升版本、写 ADR、经用户确认。
+plan = "开工计划_v0.3.md"
+plan_version = "v0.3"
+design_package = "设计/S1/README.md"
+schema = "设计/S1/03_schema.dbml"
+dictionary = "设计/S1/03_数据字典.md"
+decision_log = "计划锚/DECISIONS.md"
+note = "设计底稿在 D-7 通过前只是草稿；page/字段/动作只能引用 schema + dictionary。"
+
+[current_task]
+# 新的对话或 AI 会话从这里认领唯一任务；未列出的目录不得改动。
+id = "D12-REVIEW"
+title = "D-1/D-2 对象底座复审与冻结候选"
+kind = "design"
+allowed_paths = [
+  "设计/S1/**",
+  "计划锚/**",
+  "tools/**",
+]
+deliverables = ["D-1", "D-2"]
+done_when = [
+  "D-1/D-2 逐表逐字段复审完毕；草稿矛盾（含租户键、时点、表样、枚举）列出处理结论",
+  "D-2 的 20 张表在 DBML 与数据字典中一致；字段、枚举、状态机、唯一键、迁移顺序可审查",
+  "仍依赖样本/税务师确认的事项显式列为 blockers，不伪装成已确认",
+  "追溯表补齐 D-1/D-2 行并运行 python tools/check_plan_anchor.py 通过",
+  "提交 D-1/D-2 冻结候选供用户评审；不得标 passed，不得开始 D-6 或写 S1 产品代码",
+]
+
+[gates]
+order = ["D-1", "D-2", "D-3", "D-4", "D-5", "D-6", "D-7"]
+work_items = ["W-1", "W-2", "W-3", "W-4"]
+# 名称以数据字典/DBML 为准；改动表清单必须先过 D-2 复审与 ADR。
+d2_table_count = 20
+d2_expected_tables = [
+  "organizations", "users", "memberships", "membership_customers",
+  "customer_enterprises", "periods", "import_batches", "import_rows",
+  "business_documents", "business_lines", "tickets", "ticket_lines",
+  "tax_returns", "tax_return_lines", "reconciliation_tables",
+  "reconciliation_items", "filing_guidances", "filing_guidance_lines",
+  "data_coverage", "audit_logs",
+]
+# 后续页面的追溯范围；D-6 通过前必须全部有 verified 绑定。
+trace_pages = ["IA-1", "S1-1", "S1-2", "S1-3", "S1-4"]
+d6_index = "prototype/D6/index.html"
+d6_requires_start_passed = ["D-2", "D-3"]
+d6_requires_pass_passed = ["D-1", "D-2", "D-3", "D-4", "D-5"]
+d7_requires_pass_passed = ["D-1", "D-2", "D-3", "D-4", "D-5", "D-6"]
+w_requires_pass_passed = ["D-1", "D-2", "D-3", "D-4", "D-5", "D-6", "D-7"]
+active_statuses = ["draft", "in_progress", "ready_for_review", "passed"]
+approved_status = "passed"
+
+[forbidden]
+# 禁止 Node/前端构建链文件进入仓库；D-6 只能是纯静态 HTML/CSS/JS。
+tracked_globs = [
+  "package.json",
+  "**/package.json",
+  "package-lock.json",
+  "**/package-lock.json",
+  "pnpm-lock.yaml",
+  "**/pnpm-lock.yaml",
+  "yarn.lock",
+  "**/yarn.lock",
+  "**/node_modules/**",
+  "**/.next/**",
+  "**/out/**",
+]
+# S1 Python 依赖黑名单（出现即失败；来自 开工计划 v0.3 范围外清单）
+python_dependencies = [
+  "electron", "react", "react-dom", "vue", "vite", "tailwindcss", "shadcn",
+  "djangorestframework", "drf", "celery", "redis", "openai", "anthropic",
+  "paddleocr", "tesseract", "easyocr", "langchain",
+]
+# D-6 静态目录内不得出现这些运行时标记（构建时二次扫描）
+d6_runtime_markers = ["ReactDOM", "createRoot", "electron", "node_modules", "@radix-ui", "from 'react'", "from \"react\""]
+
+[[blockers]]
+id = "BLK-SAMPLE-1"
+title = "样本 1 的实际销售报表表头、销项票面与申报表版本尚未取得"
+impact = "D-2/D-3/D-6 只能按默认假设与合成样本草拟；D-7 冻结前必须补核"
+owner = "user"
+status = "open"
+blocks = ["D-7", "W-1", "W-2", "W-3", "W-4"]
+
+[[blockers]]
+id = "BLK-TAX-ADVISOR-1"
+title = "税务师尚未确认销售类型映射、纳税人身份/周期/表样版本、系统值口径、时点边界与规则引擎 ADR"
+impact = "D-7 设计评审不能关闭；D-5 Zen ADR 未完成"
+owner = "user"
+status = "open"
+blocks = ["D-7", "W-1", "W-2", "W-3", "W-4"]

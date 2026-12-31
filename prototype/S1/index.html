@@ -1,0 +1,1073 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S1 原型 · 未开票收入核对底稿与申报指导</title>
+<style>
+  :root{
+    --bg:#FAFAFA; --panel:#FFFFFF; --text:#18181B; --muted:#71717A; --faint:#A1A1AA;
+    --border:#E4E4E7; --border-soft:#F0F0F2;
+    --primary:#18181B; --primary-hover:#27272A;
+    --accent:#3B82C4; --accent-hover:#2F6FA8; --accent-bg:#EAF3FA;
+    --success:#3F7D5A; --success-bg:#EEF6F1;
+    --warn:#B7791F; --warn-bg:#FBF4E6;
+    --danger:#B04A4A; --danger-bg:#F9EEEE;
+    --radius:8px; --radius-sm:6px;
+    --shadow:0 1px 2px rgba(24,24,27,.05);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:"PingFang SC","Microsoft YaHei","HarmonyOS Sans",Inter,system-ui,sans-serif;
+    background:var(--bg); color:var(--text); font-size:13px; line-height:1.5;
+    -webkit-font-smoothing:antialiased;
+  }
+  button{font-family:inherit}
+  .app{display:flex; min-height:100vh}
+  .sidebar{
+    width:224px; flex:0 0 224px; background:var(--panel); border-right:1px solid var(--border);
+    padding:16px 12px; position:sticky; top:0; height:100vh; display:flex; flex-direction:column;
+  }
+  .brand{display:flex; align-items:center; gap:10px; padding:4px 8px 16px;}
+  .brand-mark{
+    width:28px; height:28px; border-radius:6px; background:var(--primary); color:#fff;
+    display:flex; align-items:center; justify-content:center; font-weight:700; font-size:13px; letter-spacing:.02em;
+  }
+  .brand-name{font-weight:650; font-size:14px; letter-spacing:-.01em}
+  .brand-sub{font-size:11px; color:var(--muted); margin-top:1px}
+  .nav-section{font-size:11px; color:var(--faint); margin:14px 10px 6px; letter-spacing:.02em}
+  .nav-item{
+    display:flex; align-items:center; gap:8px; width:100%; padding:8px 10px; margin:1px 0;
+    border-radius:6px; color:#52525B; background:transparent; border:none; text-align:left;
+    cursor:pointer; font-size:13px;
+  }
+  .nav-item:hover{background:#F4F4F5; color:var(--text)}
+  .nav-item.active{background:var(--accent-bg); color:var(--accent-hover); font-weight:600}
+  .nav-item.disabled{color:var(--faint); cursor:default}
+  .nav-item.disabled:hover{background:transparent; color:var(--faint)}
+  .nav-dot{width:6px; height:6px; border-radius:50%; background:currentColor; opacity:.35; flex:0 0 6px}
+  .nav-item.active .nav-dot{opacity:1}
+  .sidebar-foot{margin-top:auto; padding:12px 8px 0; border-top:1px solid var(--border-soft); font-size:11px; color:var(--faint); line-height:1.6}
+  .main{flex:1; min-width:0}
+  .topbar{
+    display:flex; align-items:center; justify-content:space-between; gap:16px;
+    padding:12px 24px; background:var(--panel); border-bottom:1px solid var(--border);
+    position:sticky; top:0; z-index:5;
+  }
+  .crumb{font-size:12px; color:var(--muted); white-space:nowrap}
+  .crumb strong{color:var(--text); font-weight:600}
+  .topbar-right{display:flex; align-items:center; gap:12px; flex-wrap:wrap; justify-content:flex-end}
+  .context-chips{display:flex; gap:6px; flex-wrap:wrap}
+  .chip{
+    display:inline-flex; align-items:center; gap:5px; padding:3px 8px; border-radius:999px;
+    border:1px solid var(--border); background:#FAFAFA; color:#52525B; font-size:11.5px; white-space:nowrap;
+  }
+  .chip strong{color:var(--text); font-weight:600}
+  .seg{display:inline-flex; border:1px solid var(--border); border-radius:6px; overflow:hidden; background:#FAFAFA}
+  .seg-btn{padding:5px 10px; border:none; background:transparent; font-size:12px; color:var(--muted); cursor:pointer}
+  .seg-btn.active{background:var(--primary); color:#fff; font-weight:600}
+  .content{padding:22px 24px 56px; max-width:1500px}
+  .screen.hidden{display:none}
+  .page-head{display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:14px}
+  h1{font-size:20px; line-height:1.3; margin:0 0 4px; font-weight:650; letter-spacing:-.01em}
+  h2{font-size:14px; margin:0; font-weight:650; letter-spacing:-.005em}
+  h3{font-size:13px; margin:0; font-weight:650}
+  .sub{color:var(--muted); font-size:12px; margin:0}
+  .page-actions{display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end}
+  .btn{
+    display:inline-flex; align-items:center; justify-content:center; gap:6px;
+    border-radius:6px; border:1px solid var(--border); background:var(--panel); color:var(--text);
+    padding:7px 12px; font-size:12.5px; cursor:pointer; white-space:nowrap; transition:background .15s, border-color .15s;
+  }
+  .btn:hover{background:#F4F4F5}
+  .btn.primary{background:var(--primary); border-color:var(--primary); color:#fff; font-weight:600}
+  .btn.primary:hover{background:var(--primary-hover)}
+  .btn.accent{background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600}
+  .btn.accent:hover{background:var(--accent-hover)}
+  .btn.danger-outline{color:var(--danger); border-color:#E7C7C7; background:#fff}
+  .btn.danger-outline:hover{background:var(--danger-bg)}
+  .btn.sm{padding:4px 8px; font-size:12px; border-radius:5px}
+  .btn:disabled{opacity:.45; cursor:not-allowed}
+  .btn:disabled:hover{background:var(--panel)}
+  .btn.primary:disabled:hover{background:var(--primary)}
+  .link{color:var(--accent); background:none; border:none; padding:0; cursor:pointer; font-size:12.5px}
+  .link:hover{text-decoration:underline; color:var(--accent-hover)}
+  .notice{
+    display:flex; gap:10px; align-items:flex-start; padding:10px 12px; border-radius:6px;
+    border:1px solid var(--border); border-left:3px solid var(--accent); background:var(--accent-bg);
+    color:#334155; font-size:12.5px; margin-bottom:14px;
+  }
+  .notice.warn{border-left-color:var(--warn); background:var(--warn-bg); color:#5B4A22}
+  .notice.muted{border-left-color:var(--faint); background:#FAFAFA; color:var(--muted)}
+  .notice b{font-weight:650}
+  .cards{display:grid; gap:12px}
+  .coverage-grid{grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:14px}
+  .stats-grid{grid-template-columns:repeat(5,minmax(0,1fr)); margin-bottom:14px}
+  .card{
+    background:var(--panel); border:1px solid var(--border); border-radius:var(--radius);
+    box-shadow:var(--shadow); padding:16px; margin-bottom:14px;
+  }
+  .card.tight{padding:14px}
+  .card-head{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px}
+  .card-head .muted{font-weight:400}
+  .muted{color:var(--muted)}
+  .faint{color:var(--faint)}
+  .small{font-size:11.5px}
+  .coverage-card .name{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; font-weight:600}
+  .coverage-card .big{font-size:20px; font-weight:650; letter-spacing:-.02em; font-variant-numeric:tabular-nums}
+  .coverage-card .meta{font-size:11.5px; color:var(--muted); margin-top:4px; line-height:1.55}
+  .grid-2{display:grid; grid-template-columns:1.35fr .9fr; gap:14px; align-items:start}
+  .grid-2 > .card{margin-bottom:0}
+  .mb{margin-bottom:14px}
+  .badge{
+    display:inline-flex; align-items:center; gap:4px; padding:2px 7px; border-radius:999px;
+    font-size:11px; font-weight:600; white-space:nowrap; border:1px solid transparent;
+  }
+  .badge.success{background:var(--success-bg); color:var(--success); border-color:#D9E9DF}
+  .badge.warn{background:var(--warn-bg); color:var(--warn); border-color:#EEDFBF}
+  .badge.danger{background:var(--danger-bg); color:var(--danger); border-color:#E7C7C7}
+  .badge.info{background:var(--accent-bg); color:var(--accent-hover); border-color:#CFE2F1}
+  .badge.muted{background:#F4F4F5; color:var(--muted); border-color:var(--border)}
+  .table-wrap{overflow-x:auto}
+  table.data{width:100%; border-collapse:collapse; font-size:12.5px}
+  table.data th{
+    text-align:left; font-weight:600; color:var(--muted); background:#FAFAFA;
+    border-bottom:1px solid var(--border); padding:8px 10px; white-space:nowrap; font-size:12px;
+  }
+  table.data td{padding:8px 10px; border-bottom:1px solid var(--border-soft); vertical-align:middle}
+  table.data tr:last-child td{border-bottom:none}
+  table.data td.num, table.data th.num{text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap}
+  table.data tr.total-row td{font-weight:650; background:#FAFAFA; border-top:1px solid var(--border)}
+  table.data tr.group-row td{font-weight:650; background:#FCFCFD}
+  .num{font-variant-numeric:tabular-nums}
+  .delta-pos{color:var(--danger); font-weight:600}
+  .delta-neg{color:var(--success); font-weight:600}
+  .delta-zero{color:var(--muted)}
+  .meta-row{display:flex; gap:18px; flex-wrap:wrap; font-size:12px; color:var(--muted); margin:2px 0 12px}
+  .meta-row b{color:var(--text); font-weight:600}
+  .stat-card{padding:12px 14px}
+  .stat-label{font-size:11.5px; color:var(--muted); margin-bottom:4px}
+  .stat-value{font-size:18px; font-weight:650; letter-spacing:-.02em; font-variant-numeric:tabular-nums}
+  .stat-sub{font-size:11px; color:var(--muted); margin-top:2px}
+  .formula{
+    display:inline-flex; align-items:center; gap:6px; padding:2px 7px; border-radius:4px;
+    background:#FAFAFA; border:1px solid var(--border-soft); color:#52525B; font-size:11.5px;
+    font-variant-numeric:tabular-nums;
+  }
+  .mapping-list{display:flex; flex-wrap:wrap; gap:8px}
+  .mapping-item{display:inline-flex; align-items:center; gap:6px; padding:4px 9px; border:1px solid var(--border); border-radius:6px; background:#FAFAFA; font-size:12px}
+  .mapping-item.wait{border-color:#EEDFBF; background:var(--warn-bg); color:#5B4A22}
+  .mapping-item.in{border-color:#D9E9DF; background:var(--success-bg); color:#2F5E44}
+  .filters{display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px}
+  select, input[type="text"]{
+    font-family:inherit; font-size:12.5px; color:var(--text); background:#fff;
+    border:1px solid var(--border); border-radius:6px; padding:6px 8px;
+  }
+  select:focus, input:focus{outline:2px solid #CFE2F1; outline-offset:1px; border-color:var(--accent)}
+  textarea{
+    width:100%; font-family:inherit; font-size:12.5px; border:1px solid var(--border);
+    border-radius:6px; padding:8px; resize:vertical; min-height:76px;
+  }
+  .timeline{list-style:none; margin:0; padding:0}
+  .timeline li{position:relative; padding:0 0 12px 18px; border-left:1px solid var(--border); margin-left:4px}
+  .timeline li:last-child{padding-bottom:0; border-left-color:transparent}
+  .timeline li:before{content:""; position:absolute; left:-4px; top:4px; width:7px; height:7px; border-radius:50%; background:var(--border); border:2px solid #fff}
+  .timeline li.done:before{background:var(--accent)}
+  .timeline .t-time{font-size:11px; color:var(--faint)}
+  .timeline .t-body{font-size:12.5px; margin-top:1px}
+  .review-actions{display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+  .overlay{position:fixed; inset:0; background:rgba(24,24,27,.28); z-index:20}
+  .overlay.hidden{display:none}
+  .drawer{
+    position:fixed; top:0; right:0; width:min(520px, 92vw); height:100vh; background:#fff;
+    border-left:1px solid var(--border); box-shadow:-8px 0 24px rgba(24,24,27,.08); z-index:21;
+    display:flex; flex-direction:column;
+  }
+  .drawer.hidden{display:none}
+  .drawer-head{display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 18px; border-bottom:1px solid var(--border)}
+  .drawer-head h3{font-size:14px}
+  .drawer-close{border:none; background:transparent; font-size:20px; line-height:1; color:var(--muted); cursor:pointer}
+  .drawer-body{padding:16px 18px; overflow-y:auto; flex:1}
+  .source-item{border:1px solid var(--border); border-radius:6px; padding:10px 12px; margin-bottom:8px; background:#FAFAFA}
+  .source-item .src-type{font-size:11px; color:var(--muted); margin-bottom:2px}
+  .source-item .src-main{font-weight:600; font-size:12.5px}
+  .source-item .src-meta{font-size:11.5px; color:var(--muted); margin-top:3px}
+  .toast{
+    position:fixed; left:50%; bottom:24px; transform:translateX(-50%);
+    background:var(--primary); color:#fff; padding:9px 14px; border-radius:6px; font-size:12.5px;
+    box-shadow:0 8px 24px rgba(24,24,27,.2); z-index:30; max-width:80vw;
+  }
+  .toast.hidden{display:none}
+  .kv{display:grid; grid-template-columns:120px 1fr; gap:6px 12px; font-size:12.5px}
+  .kv dt{color:var(--muted)}
+  .kv dd{margin:0}
+  .row-actions{display:flex; gap:6px; flex-wrap:wrap}
+  .divider{height:1px; background:var(--border-soft); margin:12px 0}
+  @media (max-width: 1200px){
+    .coverage-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .stats-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .grid-2{grid-template-columns:1fr}
+  }
+  @media (max-width: 760px){
+    .sidebar{display:none}
+    .content{padding:16px}
+    .topbar{padding:10px 14px}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">税</div>
+      <div>
+        <div class="brand-name">税务工作台</div>
+        <div class="brand-sub">S1 原型 · 闭环 A</div>
+      </div>
+    </div>
+
+    <button class="nav-item active" data-nav="data"><span class="nav-dot"></span>数据接入</button>
+    <button class="nav-item" data-nav="draft"><span class="nav-dot"></span>未开票收入底稿</button>
+    <button class="nav-item" data-nav="diff"><span class="nav-dot"></span>差异与归因</button>
+    <button class="nav-item" data-nav="guide"><span class="nav-dot"></span>申报指导单</button>
+
+    <div class="nav-section">后续切片（未开放）</div>
+    <button class="nav-item disabled" disabled><span class="nav-dot"></span>进项与成本（S2）</button>
+    <button class="nav-item disabled" disabled><span class="nav-dot"></span>税务体检（S3）</button>
+    <button class="nav-item disabled" disabled><span class="nav-dot"></span>年度汇算（D）</button>
+    <button class="nav-item disabled" disabled><span class="nav-dot"></span>规则库</button>
+    <button class="nav-item disabled" disabled><span class="nav-dot"></span>设置与审计</button>
+
+    <div class="sidebar-foot">
+      S1 原型 v0.1 · 草稿<br>
+      合成脱敏数据，非真实客户<br>
+      未做纳税义务时点调整（S1 范围外）
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="crumb">S1 原型 / <strong>闭环 A · 收入与申报</strong></div>
+      <div class="topbar-right">
+        <div class="context-chips">
+          <span class="chip"><strong>客户</strong> 杭州丰禾商贸有限公司（合成）</span>
+          <span class="chip"><strong>属期</strong> 2026-01</span>
+          <span class="chip"><strong>身份</strong> 一般纳税人 · 查账 · 月报</span>
+        </div>
+        <div class="seg" role="group" aria-label="角色切换">
+          <button class="seg-btn active" data-role="accountant">主办会计</button>
+          <button class="seg-btn" data-role="reviewer">复核税务师</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="content">
+
+      <!-- ========== 1. 数据接入 ========== -->
+      <section class="screen" id="screen-data">
+        <div class="page-head">
+          <div>
+            <h1>数据接入</h1>
+            <p class="sub">导入销售出库、销项发票与增值税申报表关键栏次；财务营业收入为可选交叉校验（仅报表级）。</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn" onclick="toast('原型：下载模板（销售出库通用 CSV / 申报表关键栏次）')">下载模板</button>
+            <button class="btn primary" onclick="toast('原型：进入导入向导：选择客户/属期 → 上传文件 → 映射预览 → 确认入库')">导入文件</button>
+          </div>
+        </div>
+
+        <div class="notice">
+          <span>ⓘ</span>
+          <div>
+            <b>本页使用合成脱敏数据，表样/字段待老东家样本核对。</b>
+            销售类型映射为初稿（待税务师 D-8 确认）；未映射类型不进 A、标“待核”。S1 只接入三类必需数据（出库、销项票、申报表）+ 可选 F。
+          </div>
+        </div>
+
+        <div class="cards coverage-grid">
+          <div class="card coverage-card">
+            <div class="name">销售 / 出库 <span class="badge success">已导入</span></div>
+            <div class="big">¥1,350,000.00</div>
+            <div class="meta">1,284 行 · 未税口径（按映射过滤）<br>批次 <span class="num">S1-20260203-001</span> · 模板「老东家销售 xlsx v1」</div>
+          </div>
+          <div class="card coverage-card">
+            <div class="name">销项发票 <span class="badge success">已导入</span></div>
+            <div class="big">¥1,165,000.00</div>
+            <div class="meta">86 张（有效蓝字 + 红字负数；作废 2 张已剔除）<br>批次 <span class="num">S1-20260203-002 / 003</span></div>
+          </div>
+          <div class="card coverage-card">
+            <div class="name">增值税申报表 <span class="badge warn">已手工补录</span></div>
+            <div class="big">¥1,297,000.00</div>
+            <div class="meta">关键栏次：开具 / 未开具 / 合计（按档）<br>表样 vat_general_2026_old · 来源已标“补录”</div>
+          </div>
+          <div class="card coverage-card">
+            <div class="name">财务营业收入 <span class="badge muted">可选 · 已导入</span></div>
+            <div class="big">¥1,320,000.00</div>
+            <div class="meta">利润表“营业收入”一行（报表级）<br>不并入 Δ总；不做凭证/科目映射</div>
+          </div>
+        </div>
+
+        <div class="grid-2 mb">
+          <div class="card">
+            <div class="card-head">
+              <h2>导入批次</h2>
+              <span class="muted small">重复上传同一文件：幂等跳过，不重复计数</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data">
+                <thead>
+                  <tr>
+                    <th>批次</th><th>数据源</th><th>文件 / 模板</th><th>状态</th>
+                    <th class="num">成功</th><th class="num">异常</th><th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="num">S1-…-001</td>
+                    <td>销售 / 出库</td>
+                    <td>销售出库_202601.xlsx<br><span class="muted small">laodongjia_v1</span></td>
+                    <td><span class="badge success">confirmed</span></td>
+                    <td class="num">1,284</td>
+                    <td class="num">3 异常 · 2 重复</td>
+                    <td><button class="link" onclick="showBatch('S1-20260203-001')">查看报告</button></td>
+                  </tr>
+                  <tr>
+                    <td class="num">S1-…-002</td>
+                    <td>销项发票 XML</td>
+                    <td>销项发票_202601_*.xml<br><span class="muted small">sales_invoice_xml v1</span></td>
+                    <td><span class="badge success">confirmed</span></td>
+                    <td class="num">84</td>
+                    <td class="num">0</td>
+                    <td><button class="link" onclick="showBatch('S1-20260203-002')">查看报告</button></td>
+                  </tr>
+                  <tr>
+                    <td class="num">S1-…-003</td>
+                    <td>销项发票 Excel</td>
+                    <td>销项发票_202601.xlsx<br><span class="muted small">sales_invoice_excel v1</span></td>
+                    <td><span class="badge warn">partially_failed</span></td>
+                    <td class="num">2</td>
+                    <td class="num">1 错误</td>
+                    <td><button class="link" onclick="showBatch('S1-20260203-003')">查看报告</button></td>
+                  </tr>
+                  <tr>
+                    <td class="num">S1-…-004</td>
+                    <td>申报表（Excel）</td>
+                    <td>增值税申报表_202601.xlsx<br><span class="muted small">vat_return_key_lines v1</span></td>
+                    <td><span class="badge success">parsed</span></td>
+                    <td class="num">6 栏次</td>
+                    <td class="num">0</td>
+                    <td><button class="link" onclick="showBatch('S1-20260203-004')">查看报告</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>异常行 / 错误报告</h2>
+              <span class="badge warn">1 错误 · 3 警告</span>
+            </div>
+            <div style="font-size:12.5px">
+              <div class="source-item">
+                <div class="src-type">S1-…-003 · 行 27 · <span class="badge danger">E-IMPORT-014</span></div>
+                <div class="src-main">销方税号与客户税号不一致</div>
+                <div class="src-meta">源值：91330100MA2XXXXX0（非本客户）→ 进异常列表，不静默丢弃</div>
+              </div>
+              <div class="source-item">
+                <div class="src-type">S1-…-001 · 行 318 · <span class="badge warn">W-IMPORT-021</span></div>
+                <div class="src-main">销售类型“换货新货”未映射</div>
+                <div class="src-meta">当前映射表未覆盖 → 标“待核”，不进 A；提示补充映射</div>
+              </div>
+              <div class="source-item">
+                <div class="src-type">S1-…-001 · 行 402 · <span class="badge warn">W-IMPORT-006</span></div>
+                <div class="src-main">含税标志缺失</div>
+                <div class="src-meta">金额保留原值，未税口径标“口径待补”，不反算</div>
+              </div>
+              <div style="margin-top:8px; display:flex; gap:8px;">
+                <button class="btn sm" onclick="toast('原型：下载错误行 CSV（含行号/列/错误码/说明）')">下载错误行 CSV</button>
+                <button class="btn sm" onclick="toast('原型：修正后重传，仅处理失败行，已成功行不重复入库')">重试失败行</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>销售类型映射</h2>
+            <span class="badge info">初稿 · 待税务师 D-8 确认</span>
+          </div>
+          <div class="mapping-list">
+            <span class="mapping-item in">销售 <span class="faint">→</span> 计入 A</span>
+            <span class="mapping-item in">提货 <span class="faint">→</span> 计入 A</span>
+            <span class="mapping-item in">换货新货 <span class="faint">→</span> 计入 A</span>
+            <span class="mapping-item in">兑货 <span class="faint">→</span> 计入 A</span>
+            <span class="mapping-item wait">赠送 <span class="faint">→</span> 待核（暂不进 A）</span>
+            <span class="mapping-item wait">退货 <span class="faint">→</span> 待核（暂不进 A）</span>
+            <span class="mapping-item wait">还货 <span class="faint">→</span> 待核（暂不进 A）</span>
+            <span class="mapping-item wait">报损 <span class="faint">→</span> 待核（暂不进 A）</span>
+          </div>
+          <p class="sub" style="margin-top:10px">
+            未映射/待核类型单独列示，不进 A、不计入差异结论；映射版本写入单据（sales_type_mapping_version）。规则 7：销售类型映射表由税务师确认。
+          </p>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>覆盖度与处理约定</h2></div>
+          <div class="table-wrap">
+            <table class="data">
+              <thead><tr><th>状态</th><th>含义</th><th>页面表现</th></tr></thead>
+              <tbody>
+                <tr><td><span class="badge muted">not_imported</span></td><td>未导入</td><td>显示“未导入”，不显示 0</td></tr>
+                <tr><td><span class="badge warn">partial</span></td><td>部分导入 / 有错误行</td><td>显示成功/错误行数，可下载错误报告</td></tr>
+                <tr><td><span class="badge success">imported</span></td><td>已导入</td><td>显示记录数、金额、批次</td></tr>
+                <tr><td><span class="badge danger">parse_failed</span></td><td>解析失败</td><td>显示原因，可重传</td></tr>
+                <tr><td><span class="badge muted">insufficient</span></td><td>数据不足（缺必需字段/口径）</td><td>相关指标显示“数据不足/口径待补”</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== 2. 底稿 ========== -->
+      <section class="screen hidden" id="screen-draft">
+        <div class="page-head">
+          <div>
+            <h1>未开票收入核对底稿</h1>
+            <p class="sub">未开票收入核对底稿（事实与差异归因，非申报指令）</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn" onclick="toast('原型：导出底稿 Excel（带水印、版本、操作人；草稿/未复核带状态标识）')">导出底稿 Excel</button>
+            <button class="btn primary" id="btnSubmit" onclick="submitReview()">提交复核</button>
+            <button class="btn danger-outline" id="btnReturn" onclick="returnReview()">退回</button>
+            <button class="btn accent" id="btnApprove" onclick="approveReview()">复核通过</button>
+          </div>
+        </div>
+
+        <div class="notice warn">
+          <span>⚠</span>
+          <div>
+            <b>未做纳税义务时点调整（S1 范围外，待 S1.1），非申报依据。</b>
+            A 按业务单据日期归集；销售类型按税务师确认的映射表过滤；跨期事项单列“跨期调节”，不直接视为漏报差异。
+            底稿经会计确认并提交税务师复核后方可作为工作底稿使用。
+          </div>
+        </div>
+
+        <div class="card tight">
+          <div class="meta-row" style="margin-bottom:10px">
+            <span>客户：<b>杭州丰禾商贸有限公司（合成）</b></span>
+            <span>属期：<b>2026-01</b></span>
+            <span>纳税人：<b>一般纳税人 · 查账 · 月报</b></span>
+            <span>计算口径：<b>calc_s1_v1</b></span>
+            <span>表样：<b>vat_general_2026_old</b></span>
+            <span>输入哈希：<b class="num">a1b2c3…9f0e</b></span>
+            <span>状态：<span class="badge muted js-rec-status">草稿</span></span>
+          </div>
+          <div class="table-wrap">
+            <table class="data" id="summaryTable">
+              <thead>
+                <tr>
+                  <th>税率档</th>
+                  <th class="num">A 出库口径</th>
+                  <th class="num">B 销项发票净额</th>
+                  <th class="num">U = A − B</th>
+                  <th class="num">D 申报未开票</th>
+                  <th class="num">Δ未 = U − D</th>
+                  <th class="num">C 申报开具</th>
+                  <th class="num">Δ开 = B − C</th>
+                  <th class="num">E 申报合计</th>
+                  <th class="num">Δ总 = A − E</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px">
+            <span class="formula">Δ总 = Δ开 + Δ未 <span style="color:var(--success); font-weight:700">✓ 全部档位成立</span></span>
+            <span class="formula">跨期调节单列：23,000.00（见差异明细）</span>
+            <span class="formula">时点调整：未做（S1 范围外）</span>
+          </div>
+        </div>
+
+        <div class="cards stats-grid">
+          <div class="card stat-card">
+            <div class="stat-label">总额调节差异 Δ总</div>
+            <div class="stat-value">+53,000.00</div>
+            <div class="stat-sub">A − E（申报少于出库口径）</div>
+          </div>
+          <div class="card stat-card">
+            <div class="stat-label">未开票核对差异 Δ未</div>
+            <div class="stat-value">+33,000.00</div>
+            <div class="stat-sub">U − D</div>
+          </div>
+          <div class="card stat-card">
+            <div class="stat-label">已开票核对差异 Δ开</div>
+            <div class="stat-value">+20,000.00</div>
+            <div class="stat-sub">B − C</div>
+          </div>
+          <div class="card stat-card">
+            <div class="stat-label">差异明细</div>
+            <div class="stat-value">5 条</div>
+            <div class="stat-sub">已确认 2 · 待核 3</div>
+          </div>
+          <div class="card stat-card">
+            <div class="stat-label">F 财务营业收入（可选）</div>
+            <div class="stat-value">1,320,000.00</div>
+            <div class="stat-sub">F−A = −30,000.00；F−E = +23,000.00；不并入 Δ总</div>
+          </div>
+        </div>
+
+        <div class="grid-2 mb">
+          <div class="card">
+            <div class="card-head">
+              <h2>差异归因摘要</h2>
+              <button class="link" data-goto="diff">查看差异明细与归因 →</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data">
+                <thead><tr><th>归因标签</th><th>税率档</th><th class="num">金额</th><th>状态</th></tr></thead>
+                <tbody>
+                  <tr><td>跨期</td><td>13%</td><td class="num">+20,000.00</td><td><span class="badge success">已确认</span></td></tr>
+                  <tr><td>退货红冲未同步</td><td>13%</td><td class="num">+10,000.00</td><td><span class="badge success">已确认</span></td></tr>
+                  <tr><td>品名金额不一致</td><td>13%</td><td class="num">+8,000.00</td><td><span class="badge warn">待核</span></td></tr>
+                  <tr><td>其他待核</td><td>13%</td><td class="num">+12,000.00</td><td><span class="badge warn">待核</span></td></tr>
+                  <tr><td>跨期</td><td>6%</td><td class="num">+3,000.00</td><td><span class="badge warn">待核</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="sub" style="margin-top:8px">来源引用可点开（源单/源票/申报栏次）；归因、确认、排除均写入审计；排除必填理由。</p>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h2>复核轨迹</h2><span class="muted small">append-only 审计</span></div>
+            <ul class="timeline" id="reviewTimeline"></ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== 3. 差异与归因 ========== -->
+      <section class="screen hidden" id="screen-diff">
+        <div class="page-head">
+          <div>
+            <h1>差异明细与归因</h1>
+            <p class="sub">差异按税率档 + 规则 7 归因标签列出；显示“未做纳税义务时点调整（S1 范围外）”。</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn" data-goto="draft">← 返回底稿</button>
+            <button class="btn" onclick="toast('原型：导出差异明细（含归因/来源/确认状态）')">导出明细</button>
+          </div>
+        </div>
+
+        <div class="notice">
+          <span>ⓘ</span>
+          <div>
+            <b>差异合计 +53,000.00 = Δ未 33,000.00 + Δ开 20,000.00</b>。跨期事项单列“跨期调节”（2 条，合计 23,000.00），不直接视为漏报差异；本页不做“逐笔单据↔发票自动匹配”，来源为同档源单/源票/申报栏次清单。
+          </div>
+        </div>
+
+        <div class="filters">
+          <label class="small muted">税率档</label>
+          <select id="fBucket">
+            <option value="">全部</option>
+            <option value="13%">13%</option>
+            <option value="9%">9%</option>
+            <option value="6%">6%</option>
+          </select>
+          <label class="small muted">归因</label>
+          <select id="fAttr"><option value="">全部</option></select>
+          <label class="small muted">状态</label>
+          <select id="fStatus">
+            <option value="">全部</option>
+            <option value="pending">待核</option>
+            <option value="confirmed">已确认</option>
+            <option value="excluded">已排除</option>
+          </select>
+          <span class="muted small" id="diffCount" style="margin-left:auto"></span>
+        </div>
+
+        <div class="card">
+          <div class="table-wrap">
+            <table class="data" id="diffTable">
+              <thead>
+                <tr>
+                  <th>税率档</th><th>归因标签</th><th class="num">差异金额</th>
+                  <th>状态</th><th>来源</th><th>操作</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card tight">
+          <div class="meta-row" style="margin:0">
+            <span>规则依据：<b>规则 7（状态生效/B）</b></span>
+            <span>自动归因范围：<b>红冲关联、税率差</b>；跨期单列</span>
+            <span>未确认项：<b>不进入正式底稿结论</b></span>
+            <span>角色/状态：<b id="diffEditHint"></b></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== 4. 申报指导单 ========== -->
+      <section class="screen hidden" id="screen-guide">
+        <div class="page-head">
+          <div>
+            <h1>增值税申报指导单</h1>
+            <p class="sub">逐栏：申报值 / 系统值 / 差异 / 建议 / 依据 / 版本 / 优先级。只指导，不自动填报。</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn" onclick="toast('原型：打印/导出申报指导单（带版本、操作人、水印）')">打印 / 导出</button>
+          </div>
+        </div>
+
+        <div class="notice warn">
+          <span>⚠</span>
+          <div>
+            <b>不自动填报、不代报、不改申报表。</b> 系统值口径为 S1 拟定口径（D-8 税务师确认）：开具发票销售额 = B、未开具发票销售额 = U、合计 = A；销项税额仅做票面税额对比，未开票税额不推算（待核）。
+            底稿未做纳税义务时点调整（S1 范围外）。
+          </div>
+        </div>
+
+        <div class="card tight">
+          <div class="meta-row" style="margin:0 0 10px">
+            <span>客户：<b>杭州丰禾商贸有限公司（合成）</b></span>
+            <span>属期：<b>2026-01</b></span>
+            <span>税种：<b>增值税</b></span>
+            <span>表样：<b>vat_general_2026_old</b></span>
+            <span>依据底稿：<b>v1</b></span>
+            <span>底稿状态：<span class="badge muted js-rec-status">草稿</span>（仅复核通过的底稿为正式指导依据）</span>
+          </div>
+          <div class="filters" style="margin-bottom:8px">
+            <label class="small muted"><input type="checkbox" id="onlyDiff"> 仅显示有差异/待核行</label>
+            <span class="muted small" id="guideCount" style="margin-left:auto"></span>
+          </div>
+          <div class="table-wrap">
+            <table class="data" id="guideTable">
+              <thead>
+                <tr>
+                  <th>表单</th><th>栏次 / 字段</th><th>税率档</th>
+                  <th class="num">申报值</th><th class="num">系统值</th><th class="num">差异</th>
+                  <th>建议</th><th>依据 / 版本</th><th>优先级</th><th>状态</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <p class="sub" style="margin-top:10px">
+            说明：差异 = 申报值 − 系统值；负数表示申报少于系统值。附列资料（一）按税率档生成；本原型仅展示关键行示例，完整行次由表样版本配置。
+          </p>
+        </div>
+
+        <div class="card tight">
+          <div class="card-head"><h2>边界与兜底</h2></div>
+          <div class="table-wrap">
+            <table class="data">
+              <thead><tr><th>场景</th><th>表现</th></tr></thead>
+              <tbody>
+                <tr><td>缺申报表 / 缺栏次</td><td>申报值显示“—”，状态“无法校验”；不显示 0</td></tr>
+                <tr><td>缺税率 / 含税口径缺失</td><td>显示“口径待补”；不反算、不进入自动差异结论</td></tr>
+                <tr><td>未开票部分销项税额</td><td>不推算，标“待核”；仅对比票面税额</td></tr>
+                <tr><td>补开票 / 负数冲减</td><td>只生成“建议会计核对”事项，不自动生成负值申报指令</td></tr>
+                <tr><td>底稿未复核通过</td><td>可预览但带“草稿/未复核”标识；正式指导以复核通过底稿为准</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<div class="overlay hidden" id="overlay" onclick="closeDrawer()"></div>
+<aside class="drawer hidden" id="drawer" aria-hidden="true">
+  <div class="drawer-head">
+    <h3 id="drawerTitle">详情</h3>
+    <button class="drawer-close" onclick="closeDrawer()" aria-label="关闭">×</button>
+  </div>
+  <div class="drawer-body" id="drawerBody"></div>
+</aside>
+<div class="toast hidden" id="toast"></div>
+
+<script>
+/* ===================== 基础状态 ===================== */
+const state = {
+  screen: 'data',
+  role: 'accountant',
+  recStatus: 'draft',
+  reviewComment: '',
+  timeline: [
+    {time:'2026-02-03 10:12', body:'生成底稿 v1（calc_s1_v1，输入哈希 a1b2c3…9f0e）', done:true},
+    {time:'2026-02-03 10:15', body:'会计确认底稿（待提交复核）', done:true}
+  ]
+};
+
+const fmt = n => Number(n).toLocaleString('zh-CN',{minimumFractionDigits:2, maximumFractionDigits:2});
+const fmtSigned = n => (n>0?'+':n<0?'−':'') + fmt(Math.abs(n));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function toast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  clearTimeout(window.__toastTimer);
+  window.__toastTimer = setTimeout(()=>t.classList.add('hidden'), 2600);
+}
+
+/* ===================== 导航 ===================== */
+function go(screen){
+  state.screen = screen;
+  document.querySelectorAll('.screen').forEach(el=>el.classList.add('hidden'));
+  const el = document.getElementById('screen-'+screen);
+  if(el) el.classList.remove('hidden');
+  document.querySelectorAll('.nav-item[data-nav]').forEach(b=>b.classList.toggle('active', b.dataset.nav === screen));
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+document.querySelectorAll('.nav-item[data-nav]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.nav)));
+document.querySelectorAll('[data-goto]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.goto)));
+
+/* ===================== 角色与复核状态 ===================== */
+const statusLabel = {draft:'草稿', pending_review:'待复核', approved:'复核通过', returned:'已退回'};
+const statusClass = {draft:'muted', pending_review:'warn', approved:'success', returned:'danger'};
+
+function canEditDraft(){
+  return state.role === 'accountant' && (state.recStatus === 'draft' || state.recStatus === 'returned');
+}
+
+function updateReviewUI(){
+  document.querySelectorAll('.js-rec-status').forEach(el=>{
+    el.textContent = statusLabel[state.recStatus];
+    el.className = 'badge js-rec-status ' + statusClass[state.recStatus];
+  });
+  const submit = document.getElementById('btnSubmit');
+  const ret = document.getElementById('btnReturn');
+  const appr = document.getElementById('btnApprove');
+  if(submit) submit.style.display = state.role === 'accountant' ? '' : 'none';
+  if(ret) ret.style.display = state.role === 'reviewer' ? '' : 'none';
+  if(appr) appr.style.display = state.role === 'reviewer' ? '' : 'none';
+  if(submit) submit.disabled = !(state.role === 'accountant' && (state.recStatus === 'draft' || state.recStatus === 'returned'));
+  if(ret) ret.disabled = !(state.role === 'reviewer' && state.recStatus === 'pending_review');
+  if(appr) appr.disabled = !(state.role === 'reviewer' && state.recStatus === 'pending_review');
+  renderTimeline();
+  const hint = document.getElementById('diffEditHint');
+  if(hint) hint.textContent = canEditDraft() ? '可编辑（会计 · 草稿/已退回）' : (state.role === 'reviewer' ? '只读（复核税务师）' : '只读（已提交/已通过）');
+  renderDiff();
+}
+document.querySelectorAll('.seg-btn').forEach(b=>b.addEventListener('click',()=>{
+  state.role = b.dataset.role;
+  document.querySelectorAll('.seg-btn').forEach(x=>x.classList.toggle('active', x === b));
+  updateReviewUI();
+  toast('已切换角色：' + (state.role === 'accountant' ? '主办会计' : '复核税务师'));
+}));
+
+function pushTimeline(body){
+  const now = new Date();
+  const p = n => String(n).padStart(2,'0');
+  state.timeline.push({time:`2026-02-03 ${p(now.getHours())}:${p(now.getMinutes())}（原型）`, body, done:true});
+}
+function submitReview(){
+  if(!(state.role === 'accountant' && (state.recStatus === 'draft' || state.recStatus === 'returned'))) return;
+  state.recStatus = 'pending_review';
+  pushTimeline('主办会计提交复核（底稿 v1）');
+  updateReviewUI(); toast('已提交复核（待复核税务师处理）');
+}
+function approveReview(){
+  if(!(state.role === 'reviewer' && state.recStatus === 'pending_review')) return;
+  state.recStatus = 'approved';
+  pushTimeline('复核税务师复核通过（可导出正式底稿）');
+  updateReviewUI(); toast('复核通过：可作为正式底稿导出');
+}
+function returnReview(){
+  if(!(state.role === 'reviewer' && state.recStatus === 'pending_review')) return;
+  const reason = prompt('退回意见（必填）：', '差异归因缺少来源，请补充出库单与发票来源');
+  if(reason === null) return;
+  if(!reason.trim()){ toast('退回必须填写意见'); return; }
+  state.reviewComment = reason.trim();
+  state.recStatus = 'returned';
+  pushTimeline('复核税务师退回：' + state.reviewComment);
+  updateReviewUI(); toast('已退回，修改后可重新提交');
+}
+function renderTimeline(){
+  const el = document.getElementById('reviewTimeline');
+  if(!el) return;
+  let html = state.timeline.map(x=>`<li class="${x.done?'done':''}"><div class="t-time">${esc(x.time)}</div><div class="t-body">${esc(x.body)}</div></li>`).join('');
+  if(state.recStatus === 'pending_review') html += `<li><div class="t-time">待处理</div><div class="t-body">等待复核税务师复核</div></li>`;
+  if(state.recStatus === 'returned') html += `<li><div class="t-time">当前</div><div class="t-body">已退回：${esc(state.reviewComment)}</div></li>`;
+  if(state.recStatus === 'approved') html += `<li><div class="t-time">当前</div><div class="t-body">复核通过</div></li>`;
+  el.innerHTML = html;
+}
+
+/* ===================== 底稿汇总 ===================== */
+const buckets = [
+  {b:'13%', A:1000000, B:820000, U:180000, D:150000, dUn:30000, C:800000, dIn:20000, E:950000, dTotal:50000},
+  {b:'9%',  A:300000,  B:300000, U:0,      D:0,      dUn:0,     C:300000, dIn:0,     E:300000, dTotal:0},
+  {b:'6%',  A:50000,   B:45000,  U:5000,   D:2000,   dUn:3000,  C:45000,  dIn:0,     E:47000,  dTotal:3000},
+  {b:'合计', A:1350000, B:1165000,U:185000, D:152000, dUn:33000, C:1145000,dIn:20000, E:1297000,dTotal:53000}
+];
+function amountCell(n, cls=''){
+  const c = n>0 ? 'delta-pos' : n<0 ? 'delta-neg' : 'delta-zero';
+  return `<td class="num ${cls}"><span class="${c}">${fmtSigned(n)}</span></td>`;
+}
+function renderSummary(){
+  const tbody = document.querySelector('#summaryTable tbody');
+  if(!tbody) return;
+  tbody.innerHTML = buckets.map(r=>{
+    const isTotal = r.b === '合计';
+    return `<tr class="${isTotal?'total-row':''}">
+      <td><b>${r.b}</b></td>
+      <td class="num">${fmt(r.A)}</td>
+      <td class="num">${fmt(r.B)}</td>
+      <td class="num">${fmt(r.U)}</td>
+      <td class="num">${fmt(r.D)}</td>
+      ${amountCell(r.dUn)}
+      <td class="num">${fmt(r.C)}</td>
+      ${amountCell(r.dIn)}
+      <td class="num">${fmt(r.E)}</td>
+      ${amountCell(r.dTotal)}
+    </tr>`;
+  }).join('');
+}
+
+/* ===================== 差异与归因 ===================== */
+const ATTR = [
+  ['cross_period','跨期'],
+  ['return_red_not_synced','退货红冲未同步'],
+  ['discount','折扣/折让'],
+  ['deemed_sales_uninvoiced','视同销售未开票'],
+  ['exempt_simple','免税/简易计税'],
+  ['tax_rate_diff','税率差异'],
+  ['item_amount_diff','品名金额不一致'],
+  ['reissue_invoice_offset','补开票冲减'],
+  ['other_pending','其他待核']
+];
+const ATTR_NAME = Object.fromEntries(ATTR);
+let diffItems = [
+  {id:'d1', bucket:'13%', code:'cross_period', amount:20000, status:'confirmed', source:'auto',
+    refs:[
+      {type:'销项发票', no:'26332000000123456789', date:'2026-01-29', amount:20000, note:'开票日期 1 月，申报表计入 2 月属期（跨期）'},
+      {type:'增值税申报表', no:'main / 13% / 开具发票销售额', date:'2026-01', amount:800000, note:'C=800,000；B−C=20,000'}
+    ], note:'跨期调节单列，不直接视为漏报差异；时点调整待 S1.1。'},
+  {id:'d2', bucket:'13%', code:'return_red_not_synced', amount:10000, status:'confirmed', source:'auto',
+    refs:[
+      {type:'红字发票', no:'26332000000987654321', date:'2026-01-31', amount:10000, note:'红字负数，已计入 B'},
+      {type:'出库单', no:'XS-202601-0107', date:'2026-01-22', amount:10000, note:'退货未同步冲减出库口径'}
+    ], note:'退货红冲未同步：自动按红冲关联标记。'},
+  {id:'d3', bucket:'13%', code:'item_amount_diff', amount:8000, status:'pending', source:'manual',
+    refs:[
+      {type:'出库单', no:'XS-202601-0136', date:'2026-01-26', amount:8000, note:'源行金额与发票金额不一致'},
+      {type:'销项发票', no:'26332000000111112222', date:'2026-01-26', amount:7200, note:'票面未税 7,200，差额 800'}
+    ], note:'品名金额不一致：待人工核对来源与归因。'},
+  {id:'d4', bucket:'13%', code:'other_pending', amount:12000, status:'pending', source:'manual',
+    refs:[
+      {type:'出库单', no:'XS-202601-0149', date:'2026-01-28', amount:12000, note:'未见对应发票/申报未开票记录'}
+    ], note:'其他待核：待会计补充证据。'},
+  {id:'d5', bucket:'6%', code:'cross_period', amount:3000, status:'pending', source:'auto',
+    refs:[
+      {type:'出库单', no:'XS-202601-0205', date:'2026-01-30', amount:3000, note:'1 月出库，2 月开票'}
+    ], note:'跨期调节单列，待核。'}
+];
+
+function renderDiffFilters(){
+  const sel = document.getElementById('fAttr');
+  if(!sel) return;
+  if(sel.options.length <= 1){
+    ATTR.forEach(([v,l])=>{
+      const o = document.createElement('option'); o.value = v; o.textContent = l; sel.appendChild(o);
+    });
+  }
+}
+function renderedDiffItems(){
+  const fb = document.getElementById('fBucket')?.value || '';
+  const fa = document.getElementById('fAttr')?.value || '';
+  const fs = document.getElementById('fStatus')?.value || '';
+  return diffItems.filter(x => (!fb || x.bucket === fb) && (!fa || x.code === fa) && (!fs || x.status === fs));
+}
+function statusBadge(s){
+  return s === 'confirmed' ? '<span class="badge success">已确认</span>'
+       : s === 'excluded' ? '<span class="badge muted">已排除</span>'
+       : '<span class="badge warn">待核</span>';
+}
+function renderDiff(){
+  const tbody = document.querySelector('#diffTable tbody');
+  if(!tbody) return;
+  renderDiffFilters();
+  const items = renderedDiffItems();
+  const editable = canEditDraft();
+  tbody.innerHTML = items.map(it=>{
+    const attrOptions = ATTR.map(([v,l])=>`<option value="${v}" ${it.code===v?'selected':''}>${l}</option>`).join('');
+    const srcText = it.source === 'auto' ? '自动（红冲/跨期）' : '人工';
+    return `<tr>
+      <td><b>${it.bucket}</b></td>
+      <td><select ${editable?'':'disabled'} onchange="changeAttr('${it.id}', this.value)">${attrOptions}</select></td>
+      <td class="num"><span class="delta-pos">+${fmt(it.amount)}</span></td>
+      <td>${statusBadge(it.status)}</td>
+      <td><button class="link" onclick="openSource('${it.id}')">查看来源</button> <span class="muted small">${srcText}</span></td>
+      <td>
+        <div class="row-actions">
+          <button class="btn sm" ${editable?'':'disabled'} onclick="confirmItem('${it.id}')">确认</button>
+          <button class="btn sm" ${editable?'':'disabled'} onclick="excludeItem('${it.id}')">排除</button>
+        </div>
+      </td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="6" class="muted" style="text-align:center;padding:24px">当前筛选条件下无差异明细</td></tr>`;
+  const count = document.getElementById('diffCount');
+  if(count){
+    const sum = items.reduce((s,x)=>s+x.amount,0);
+    count.textContent = `显示 ${items.length} 条 · 合计 +${fmt(sum)} / 全部 5 条 +53,000.00`;
+  }
+  // 摘要卡片计数（按全部）
+  const confirmed = diffItems.filter(x=>x.status==='confirmed').length;
+  const pending = diffItems.filter(x=>x.status==='pending').length;
+  void confirmed; void pending;
+}
+function changeAttr(id, val){
+  if(!canEditDraft()) return;
+  const it = diffItems.find(x=>x.id===id); if(!it) return;
+  it.code = val;
+  toast('归因已更新为：' + ATTR_NAME[val] + '（原型未落库）');
+  renderDiff();
+}
+function confirmItem(id){
+  if(!canEditDraft()) return;
+  const it = diffItems.find(x=>x.id===id); if(!it) return;
+  it.status = 'confirmed';
+  renderDiff(); toast('已确认：' + ATTR_NAME[it.code]);
+}
+function excludeItem(id){
+  if(!canEditDraft()) return;
+  const it = diffItems.find(x=>x.id===id); if(!it) return;
+  const reason = prompt('排除理由（必填）：', '经核实为同一笔业务的重复记账，已取得原始单据');
+  if(reason === null) return;
+  if(!reason.trim()){ toast('排除必须填写理由'); return; }
+  it.status = 'excluded';
+  renderDiff(); toast('已排除并记录理由（写审计）');
+}
+function openSource(id){
+  const it = diffItems.find(x=>x.id===id); if(!it) return;
+  document.getElementById('drawerTitle').textContent = `差异来源 · ${ATTR_NAME[it.code]}`;
+  const refs = (it.refs||[]).map(r=>`
+    <div class="source-item">
+      <div class="src-type">${esc(r.type)}</div>
+      <div class="src-main">${esc(r.no)}</div>
+      <div class="src-meta">日期 ${esc(r.date)} · 金额 ${fmt(r.amount)}</div>
+      ${r.note?`<div class="src-meta">${esc(r.note)}</div>`:''}
+    </div>`).join('');
+  document.getElementById('drawerBody').innerHTML = `
+    <dl class="kv">
+      <dt>税率档</dt><dd>${esc(it.bucket)}</dd>
+      <dt>差异金额</dt><dd class="num">+${fmt(it.amount)}</dd>
+      <dt>归因标签</dt><dd>${esc(ATTR_NAME[it.code])}</dd>
+      <dt>归因来源</dt><dd>${it.source==='auto'?'系统自动（红冲/跨期）':'人工'}</dd>
+      <dt>状态</dt><dd>${statusBadge(it.status)}</dd>
+      <dt>说明</dt><dd>${esc(it.note)}</dd>
+    </dl>
+    <div class="divider"></div>
+    <div class="small muted" style="margin-bottom:6px">来源引用（S1 为同档源单/源票/申报栏次清单，不做自动逐笔匹配）</div>
+    ${refs || '<div class="muted">无来源引用</div>'}
+    <div class="divider"></div>
+    <div class="small muted">审计：本记录的所有归因修改、确认、排除均写入 audit_logs（操作人/时间/前后值/理由）。</div>
+  `;
+  document.getElementById('overlay').classList.remove('hidden');
+  const d = document.getElementById('drawer'); d.classList.remove('hidden'); d.setAttribute('aria-hidden','false');
+}
+function closeDrawer(){
+  document.getElementById('overlay').classList.add('hidden');
+  const d = document.getElementById('drawer'); d.classList.add('hidden'); d.setAttribute('aria-hidden','true');
+}
+document.addEventListener('keydown', e=>{ if(e.key === 'Escape') closeDrawer(); });
+['fBucket','fAttr','fStatus'].forEach(id=>{
+  document.addEventListener('change', e=>{ if(e.target && e.target.id === id) renderDiff(); });
+});
+
+/* ===================== 申报指导单 ===================== */
+const guideRows = [
+  {form:'主表', line:'按适用税率计税销售额 — 开具发票', bucket:'13%', column:'issued_sales', declared:800000, system:820000, suggestion:'核对跨期开票/申报口径，确认 20,000 差异来源', basis:'规则 7 · calc_s1_v1', priority:'high', status:'diff'},
+  {form:'主表', line:'按适用税率计税销售额 — 未开具发票', bucket:'13%', column:'unissued_sales', declared:150000, system:180000, suggestion:'核对退货红冲未同步、品名金额不一致、待核项', basis:'规则 7 · calc_s1_v1', priority:'high', status:'diff'},
+  {form:'主表', line:'按适用税率计税销售额 — 合计', bucket:'13%', column:'total_sales', declared:950000, system:1000000, suggestion:'合计差异 50,000，先处理分项差异', basis:'规则 7 · calc_s1_v1', priority:'high', status:'diff'},
+  {form:'主表', line:'按适用税率计税销售额 — 开具发票', bucket:'9%', column:'issued_sales', declared:300000, system:300000, suggestion:'无差异', basis:'规则 7 · calc_s1_v1', priority:'info', status:'ok'},
+  {form:'主表', line:'按适用税率计税销售额 — 未开具发票', bucket:'9%', column:'unissued_sales', declared:0, system:0, suggestion:'无差异', basis:'规则 7 · calc_s1_v1', priority:'info', status:'ok'},
+  {form:'主表', line:'按适用税率计税销售额 — 合计', bucket:'9%', column:'total_sales', declared:300000, system:300000, suggestion:'无差异', basis:'规则 7 · calc_s1_v1', priority:'info', status:'ok'},
+  {form:'主表', line:'按适用税率计税销售额 — 开具发票', bucket:'6%', column:'issued_sales', declared:45000, system:45000, suggestion:'无差异', basis:'规则 7 · calc_s1_v1', priority:'info', status:'ok'},
+  {form:'主表', line:'按适用税率计税销售额 — 未开具发票', bucket:'6%', column:'unissued_sales', declared:2000, system:5000, suggestion:'核对跨期 3,000 差异来源', basis:'规则 7 · calc_s1_v1', priority:'medium', status:'diff'},
+  {form:'主表', line:'按适用税率计税销售额 — 合计', bucket:'6%', column:'total_sales', declared:47000, system:50000, suggestion:'合计差异 3,000', basis:'规则 7 · calc_s1_v1', priority:'medium', status:'diff'},
+  {form:'主表', line:'销售额合计 — 开具发票', bucket:'TOTAL', column:'issued_sales', declared:1145000, system:1165000, suggestion:'合计差异 −20,000', basis:'规则 7 · calc_s1_v1', priority:'high', status:'diff'},
+  {form:'主表', line:'销售额合计 — 未开具发票', bucket:'TOTAL', column:'unissued_sales', declared:152000, system:185000, suggestion:'合计差异 −33,000', basis:'规则 7 · calc_s1_v1', priority:'high', status:'diff'},
+  {form:'主表', line:'销售额合计 — 合计', bucket:'TOTAL', column:'total_sales', declared:1297000, system:1350000, suggestion:'总额差异 −53,000，逐项核对', basis:'规则 7 · calc_s1_v1', priority:'high', status:'diff'},
+  {form:'附列资料（一）', line:'未开具发票销售额', bucket:'13%', column:'unissued_sales', declared:150000, system:180000, suggestion:'与主表 13% 未开票行一致，核对来源', basis:'表样 vat_general_2026_old · calc_s1_v1', priority:'high', status:'diff'},
+  {form:'主表', line:'销项税额（仅票面税额对比）', bucket:'TOTAL', column:'output_tax', declared:134000, system:136300, suggestion:'仅与票面税额对比；未开票部分税额未推算（待核）', basis:'发票票面税额；未开票税额不推算', priority:'info', status:'pending', note:'未开票税额未推算'}
+];
+function badgeForLine(s){
+  return s === 'ok' ? '<span class="badge success">无差异</span>'
+       : s === 'diff' ? '<span class="badge danger">有差异</span>'
+       : s === 'pending' ? '<span class="badge warn">待核</span>'
+       : '<span class="badge muted">无法校验</span>';
+}
+function badgeForPriority(p){
+  return p === 'high' ? '<span class="badge danger">高</span>'
+       : p === 'medium' ? '<span class="badge warn">中</span>'
+       : '<span class="badge muted">提示</span>';
+}
+function renderGuide(){
+  const tbody = document.querySelector('#guideTable tbody');
+  if(!tbody) return;
+  const only = document.getElementById('onlyDiff')?.checked;
+  const rows = guideRows.filter(r => !only || r.status !== 'ok');
+  tbody.innerHTML = rows.map(r=>{
+    const diff = r.declared - r.system;
+    const diffCell = r.status === 'ok' || r.status === 'pending'
+      ? (r.column === 'output_tax' ? `<span class="muted">—</span>` : `<span class="delta-zero">0.00</span>`)
+      : `<span class="${diff<0?'delta-neg':diff>0?'delta-pos':'delta-zero'}">${fmtSigned(diff)}</span>`;
+    return `<tr>
+      <td class="muted">${esc(r.form)}</td>
+      <td><div style="font-weight:600">${esc(r.line)}</div><div class="muted small">${esc(r.column)}</div></td>
+      <td>${esc(r.bucket)}</td>
+      <td class="num">${fmt(r.declared)}</td>
+      <td class="num">${fmt(r.system)}</td>
+      <td class="num">${diffCell}</td>
+      <td style="max-width:260px">${esc(r.suggestion)}</td>
+      <td class="muted small">${esc(r.basis)}</td>
+      <td>${badgeForPriority(r.priority)}</td>
+      <td>${badgeForLine(r.status)}${r.note?`<div class="muted small">${esc(r.note)}</div>`:''}</td>
+    </tr>`;
+  }).join('');
+  const c = document.getElementById('guideCount');
+  if(c) c.textContent = `显示 ${rows.length} 行 / 共 ${guideRows.length} 行（合成数据示例）`;
+}
+document.getElementById('onlyDiff')?.addEventListener('change', renderGuide);
+
+/* ===================== 数据接入批次抽屉 ===================== */
+function showBatch(batchId){
+  document.getElementById('drawerTitle').textContent = '导入批次报告';
+  document.getElementById('drawerBody').innerHTML = `
+    <dl class="kv">
+      <dt>批次</dt><dd class="num">${esc(batchId)}</dd>
+      <dt>客户 / 属期</dt><dd>杭州丰禾商贸有限公司（合成） / 2026-01</dd>
+      <dt>模板版本</dt><dd>laodongjia_v1 / sales_invoice_xml v1</dd>
+      <dt>文件哈希</dt><dd class="num">3f7a…c2d1（SHA-256 幂等）</dd>
+      <dt>状态</dt><dd><span class="badge success">confirmed / parsed</span></dd>
+    </dl>
+    <div class="divider"></div>
+    <div class="card tight" style="margin:0; box-shadow:none">
+      <div class="small muted">导入报告摘要（原型示例）</div>
+      <div class="divider"></div>
+      <div style="display:flex; gap:16px; flex-wrap:wrap">
+        <span>总行数 <b>1,289</b></span><span>成功 <b>1,284</b></span><span>警告 <b>3</b></span><span>错误 <b>0</b></span><span>重复跳过 <b>2</b></span>
+      </div>
+    </div>
+    <div class="divider"></div>
+    <div class="small muted">说明：重复上传同一文件 → 返回已有批次并提示；错误行可下载修正后重传；重试仅处理失败行。</div>
+  `;
+  document.getElementById('overlay').classList.remove('hidden');
+  const d = document.getElementById('drawer'); d.classList.remove('hidden'); d.setAttribute('aria-hidden','false');
+}
+
+/* ===================== 初始化 ===================== */
+renderSummary();
+renderDiff();
+renderGuide();
+updateReviewUI();
+</script>
+</body>
+</html>

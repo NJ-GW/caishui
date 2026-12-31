@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.sqlite3
+.env
+.env.*
+
+# S1 不使用 Node 构建链；这些目录/锁文件不进入仓库
+node_modules/
+.pnpm-store/
+dist/
+.vite/
+*.tsbuildinfo
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+
+# 本地临时文件
+scratch/
+*.log
+.DS_Store
+Thumbs.db
+
+# Obsidian 本地配置与包索引缓存（不属于交付物）
+.obsidian/
+pypi.json

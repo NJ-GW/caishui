@@ -1,0 +1,554 @@
+Project s1_design {
+  database_type: 'PostgreSQL'
+  Note: 'S1 闭环 A 数据模型草稿 v0.1；字段口径见 03_数据字典.md；待样本与 D-8 确认后冻结'
+}
+
+Table organizations {
+  id uuid [pk, default: `gen_random_uuid()`]
+  type varchar(16) [not null, note: 'agency | direct']
+  name varchar(200) [not null]
+  status varchar(16) [not null, default: 'active']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (type, status)
+  }
+}
+
+Table users {
+  id uuid [pk, default: `gen_random_uuid()`]
+  username varchar(64) [not null, unique]
+  password varchar(128) [not null]
+  display_name varchar(100) [not null]
+  phone varchar(32)
+  is_active boolean [not null, default: true]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+}
+
+Table memberships {
+  id uuid [pk, default: `gen_random_uuid()`]
+  org_id uuid [not null]
+  user_id uuid [not null]
+  role varchar(32) [not null, note: 'org_admin | accountant | reviewer_tax | customer_finance | customer_boss | customer_operator | annual_owner | annual_reviewer | support_internal']
+  customer_scope varchar(16) [not null, default: 'assigned', note: 'all | assigned']
+  status varchar(16) [not null, default: 'active']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (org_id, user_id, role) [unique]
+    (org_id, user_id)
+    (org_id, role)
+  }
+}
+
+Table membership_customers {
+  id uuid [pk, default: `gen_random_uuid()`]
+  membership_id uuid [not null]
+  customer_id uuid [not null]
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (membership_id, customer_id) [unique]
+    (customer_id)
+  }
+}
+
+Table customer_enterprises {
+  id uuid [pk, default: `gen_random_uuid()`]
+  org_id uuid [not null]
+  name varchar(200) [not null]
+  tax_id varchar(32) [not null]
+  entity_type varchar(32) [not null, note: 'limited | individual_business | sole_proprietorship | partnership | other']
+  income_tax_type varchar(24) [not null, note: 'cit | business_income']
+  taxpayer_type varchar(24) [not null, note: 'general | small_scale']
+  levy_method varchar(24) [not null, default: 'audit', note: 'audit | assessed']
+  industry_segment varchar(48)
+  region_code varchar(16)
+  filing_cycle varchar(16) [not null, default: 'monthly', note: 'monthly | quarterly']
+  status varchar(16) [not null, default: 'active']
+  created_at timestamptz [not null]
+  created_by_id uuid
+  updated_at timestamptz [not null]
+  updated_by_id uuid
+
+  indexes {
+    (org_id, tax_id) [unique]
+    (org_id, status)
+  }
+}
+
+Table periods {
+  id uuid [pk, default: `gen_random_uuid()`]
+  org_id uuid [not null]
+  customer_id uuid [not null]
+  period_type varchar(16) [not null, note: 'month | quarter | year']
+  period_key varchar(16) [not null, note: '2026-01 | 2026-Q1 | 2026']
+  year smallint [not null]
+  month smallint
+  quarter smallint
+  start_date date [not null]
+  end_date date [not null]
+  status varchar(16) [not null, default: 'open']
+  created_at timestamptz [not null]
+  created_by_id uuid
+  updated_at timestamptz [not null]
+  updated_by_id uuid
+
+  indexes {
+    (org_id, customer_id, period_key) [unique]
+    (customer_id, period_type, year)
+  }
+}
+
+Table import_batches {
+  id uuid [pk, default: `gen_random_uuid()`]
+  org_id uuid [not null]
+  customer_id uuid [not null]
+  period_id uuid
+  source_type varchar(32) [not null, note: 'sales_outbound | sales_invoice_xml | sales_invoice_excel | vat_return_excel | financial_income']
+  template_code varchar(64) [not null]
+  template_version varchar(32) [not null]
+  file_name varchar(255) [not null]
+  file_sha256 char(64) [not null]
+  file_size bigint [not null, default: 0]
+  storage_path text [not null]
+  encoding varchar(16)
+  status varchar(24) [not null, default: 'received', note: 'received | validating | parsed | partially_failed | failed | confirmed']
+  total_rows int [not null, default: 0]
+  ok_rows int [not null, default: 0]
+  warning_rows int [not null, default: 0]
+  error_rows int [not null, default: 0]
+  skipped_dup_rows int [not null, default: 0]
+  error_report_path text
+  uploaded_by_id uuid
+  uploaded_at timestamptz [not null, default: `now()`]
+  confirmed_by_id uuid
+  confirmed_at timestamptz
+  note text
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+
+  indexes {
+    (org_id, customer_id, source_type, file_sha256) [unique]
+    (org_id, customer_id, period_id, status)
+  }
+}
+
+Table import_rows {
+  id bigint [pk, increment]
+  batch_id uuid [not null]
+  row_no int [not null]
+  raw_json jsonb [not null]
+  mapped_json jsonb
+  status varchar(16) [not null, note: 'ok | warning | error | skipped_dup']
+  error_code varchar(32)
+  message text
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (batch_id, row_no) [unique]
+    (batch_id, status)
+  }
+}
+
+Table business_documents {
+  id uuid [pk, default: `gen_random_uuid()`]
+  org_id uuid [not null]
+  customer_id uuid [not null]
+  period_id uuid [not null]
+  doc_type varchar(24) [not null, default: 'sales_outbound']
+  doc_no varchar(64) [not null]
+  biz_date date [not null]
+  tax_point_date date [note: 'S1 不计算，恒空']
+  counterparty_name varchar(200)
+  counterparty_tax_id varchar(32)
+  sales_type_raw varchar(64)
+  sales_type_code varchar(64)
+  sales_type_mapping_version varchar(32)
+  warehouse varchar(100)
+  amount_incl_total numeric(18,2)
+  amount_excl_total numeric(18,2)
+  tax_amount_total numeric(18,2)
+  currency char(3) [not null, default: 'CNY']
+  source_batch_id uuid
+  source_row_no int
+  template_version varchar(32)
+  created_at timestamptz [not null]
+  created_by_id uuid
+  updated_at timestamptz [not null]
+  updated_by_id uuid
+
+  indexes {
+    (org_id, customer_id, doc_type, doc_no) [unique]
+    (org_id, customer_id, period_id)
+    (customer_id, biz_date)
+  }
+}
+
+Table business_lines {
+  id bigint [pk, increment]
+  document_id uuid [not null]
+  org_id uuid [not null]
+  customer_id uuid [not null]
+  period_id uuid [not null]
+  line_no int [not null]
+  product_name varchar(200)
+  sku_code varchar(64)
+  spec varchar(100)
+  unit varchar(32)
+  qty numeric(18,4)
+  unit_price numeric(18,6)
+  amount_incl numeric(18,2)
+  amount_excl numeric(18,2)
+  tax_rate numeric(5,4)
+  tax_inclusive_flag varchar(8) [not null, default: 'unknown', note: 'incl | excl | unknown']
+  tax_amount numeric(18,2)
+  is_gift boolean
+  source_row_no int
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (document_id, line_no) [unique]
+    (org_id, customer_id, period_id, tax_rate)
+  }
+}
+
+Table tickets {
+  id uuid [pk, default: `gen_random_uuid()`]
+  org_id uuid [not null]
+  customer_id uuid
+  period_id uuid
+  category varchar(24) [not null, default: 'sales_invoice']
+  invoice_kind varchar(16) [not null, note: 'digital | paper']
+  digital_invoice_no varchar(32)
+  invoice_code varchar(16)
+  invoice_no varchar(16)
+  invoice_key varchar(64) [not null, note: 'D:{digital_invoice_no} | P:{invoice_code}:{invoice_no}']
+  issue_date date [not null]
+  seller_name varchar(200) [not null]
+  seller_tax_id varchar(32) [not null]
+  buyer_name varchar(200) [not null]
+  buyer_tax_id varchar(32)
+  invoice_status varchar(16) [not null, default: 'normal', note: 'normal | red | void']
+  amount_excl numeric(18,2) [not null]
+  tax_amount numeric(18,2) [not null]
+  amount_incl numeric(18,2) [not null]
+  original_invoice_key varchar(64)
+  original_invoice_no varchar(32)
+  original_issue_date date
+  source_type varchar(16) [not null, note: 'xml | excel']
+  source_batch_id uuid
+  source_row_no int
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+
+  indexes {
+    (org_id, category, invoice_key) [unique]
+    (org_id, customer_id, period_id, invoice_status)
+    (original_invoice_key)
+    (org_id, issue_date)
+  }
+}
+
+Table ticket_lines {
+  id bigint [pk, increment]
+  ticket_id uuid [not null]
+  org_id uuid [not null]
+  customer_id uuid
+  line_no int [not null]
+  item_name varchar(200) [not null]
+  spec varchar(100)
+  unit varchar(32)
+  qty numeric(18,4)
+  unit_price numeric(18,6)
+  amount_excl numeric(18,2) [not null]
+  tax_rate numeric(5,4)
+  tax_amount numeric(18,2) [not null]
+  amount_incl numeric(18,2) [not null]
+  source_row_no int
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (ticket_id, line_no) [unique]
+    (org_id, customer_id)
+  }
+}
+
+Table tax_returns {
+  id uuid [pk, default: `gen_random_uuid()`]
+  org_id uuid [not null]
+  customer_id uuid [not null]
+  period_id uuid [not null]
+  tax_type varchar(16) [not null, default: 'vat']
+  form_version varchar(64) [not null]
+  form_version_sha256 char(64) [not null]
+  taxpayer_type varchar(24) [not null]
+  revision int [not null, default: 1]
+  filing_date date
+  source varchar(16) [not null, default: 'manual', note: 'manual | excel']
+  status varchar(16) [not null, default: 'draft', note: 'draft | confirmed']
+  source_batch_id uuid
+  confirmed_by_id uuid
+  confirmed_at timestamptz
+  created_at timestamptz [not null]
+  created_by_id uuid
+  updated_at timestamptz [not null]
+  updated_by_id uuid
+
+  indexes {
+    (org_id, customer_id, period_id, tax_type, revision) [unique]
+    (customer_id, period_id)
+  }
+}
+
+Table tax_return_lines {
+  id bigint [pk, increment]
+  tax_return_id uuid [not null]
+  org_id uuid [not null]
+  customer_id uuid [not null]
+  period_id uuid [not null]
+  form_code varchar(32) [not null, note: 'main | att1 | ...']
+  line_code varchar(32) [not null]
+  line_name varchar(200) [not null]
+  tax_rate_bucket varchar(16) [not null, default: '', note: '13% | 9% | 6% | TOTAL | 非分档为空串']
+  column_code varchar(32) [not null, note: 'issued_sales | unissued_sales | total_sales | output_tax']
+  amount numeric(18,2) [not null]
+  source varchar(16) [not null, default: 'manual']
+  note text
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (tax_return_id, form_code, line_code, tax_rate_bucket, column_code) [unique]
+    (tax_return_id)
+  }
+}
+
+Table reconciliation_tables {
+  id uuid [pk, default: `gen_random_uuid()`]
+  org_id uuid [not null]
+  customer_id uuid [not null]
+  period_id uuid [not null]
+  version int [not null, default: 1]
+  is_current boolean [not null, default: true]
+  calc_version varchar(32) [not null, note: 'calc_s1_v1（对应 YAML 哈希）']
+  form_version varchar(64) [not null]
+  input_hash char(64) [not null]
+  content_sha256 char(64)
+  time_adjustment_flag boolean [not null, default: false, note: 'S1 恒 false：未做纳税义务时点调整']
+  status varchar(16) [not null, default: 'draft', note: 'draft | pending_review | approved | returned']
+  a_total numeric(18,2)
+  b_total numeric(18,2)
+  c_total numeric(18,2)
+  d_total numeric(18,2)
+  e_total numeric(18,2)
+  u_total numeric(18,2)
+  delta_uninvoiced_total numeric(18,2)
+  delta_invoiced_total numeric(18,2)
+  delta_total numeric(18,2)
+  identity_ok boolean [not null, default: true]
+  f_income_total numeric(18,2)
+  f_note text
+  generated_by_id uuid
+  generated_at timestamptz
+  submitted_by_id uuid
+  submitted_at timestamptz
+  reviewed_by_id uuid
+  reviewed_at timestamptz
+  review_comment text
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+
+  indexes {
+    (org_id, customer_id, period_id, version) [unique]
+    (org_id, customer_id, period_id, is_current)
+    (customer_id, period_id, status)
+  }
+}
+
+Table reconciliation_items {
+  id bigint [pk, increment]
+  reconciliation_id uuid [not null]
+  org_id uuid [not null]
+  customer_id uuid [not null]
+  period_id uuid [not null]
+  item_key varchar(128) [not null, note: 'summary:13%:A | diff:13%:001']
+  section varchar(16) [not null, note: 'summary | diff']
+  metric varchar(24) [note: 'A | B | C | D | E | F | U | delta_uninvoiced | delta_invoiced | delta_total（仅 summary）']
+  tax_rate_bucket varchar(16) [not null, default: '']
+  value numeric(18,2)
+  attribution_code varchar(32) [note: '规则 7 标签；仅 diff']
+  attribution_source varchar(16) [note: 'auto | manual | none']
+  item_status varchar(16) [not null, default: 'pending', note: 'pending | confirmed | excluded']
+  note text
+  source_refs jsonb [not null, default: '[]']
+  updated_by_id uuid
+  updated_at timestamptz [not null, default: `now()`]
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (reconciliation_id, item_key) [unique]
+    (reconciliation_id, section, tax_rate_bucket, metric)
+    (reconciliation_id, item_status)
+  }
+}
+
+Table filing_guidances {
+  id uuid [pk, default: `gen_random_uuid()`]
+  org_id uuid [not null]
+  customer_id uuid [not null]
+  period_id uuid [not null]
+  tax_type varchar(16) [not null, default: 'vat']
+  reconciliation_id uuid [not null]
+  version int [not null, default: 1]
+  is_current boolean [not null, default: true]
+  form_version varchar(64) [not null]
+  form_version_sha256 char(64) [not null]
+  calc_version varchar(32) [not null]
+  status varchar(16) [not null, default: 'generated']
+  content_sha256 char(64)
+  generated_by_id uuid
+  generated_at timestamptz [not null, default: `now()`]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+
+  indexes {
+    (org_id, customer_id, period_id, tax_type, version) [unique]
+    (org_id, customer_id, period_id, tax_type, is_current)
+    (reconciliation_id)
+  }
+}
+
+Table filing_guidance_lines {
+  id bigint [pk, increment]
+  guidance_id uuid [not null]
+  org_id uuid [not null]
+  customer_id uuid [not null]
+  period_id uuid [not null]
+  line_key varchar(128) [not null, note: 'main:S01:13%:issued_sales']
+  form_code varchar(32) [not null]
+  line_code varchar(32) [not null]
+  line_name varchar(200) [not null]
+  tax_rate_bucket varchar(16) [not null, default: '']
+  column_code varchar(32) [not null]
+  declared_value numeric(18,2)
+  system_value numeric(18,2)
+  diff numeric(18,2)
+  suggestion text
+  basis text
+  rule_ref varchar(64)
+  priority varchar(16) [not null, default: 'info', note: 'high | medium | info']
+  line_status varchar(16) [not null, default: 'pending', note: 'ok | diff | pending | unverifiable']
+  source_refs jsonb [not null, default: '[]']
+  note text
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (guidance_id, line_key) [unique]
+    (guidance_id, line_status)
+    (guidance_id, priority)
+  }
+}
+
+Table data_coverage {
+  id uuid [pk, default: `gen_random_uuid()`]
+  org_id uuid [not null]
+  customer_id uuid [not null]
+  period_id uuid [not null]
+  source_type varchar(32) [not null, note: 'sales_outbound | sales_invoice | vat_return | financial_income']
+  status varchar(16) [not null, default: 'not_imported', note: 'not_imported | partial | imported | parse_failed | insufficient']
+  record_count int [not null, default: 0]
+  amount numeric(18,2)
+  error_count int [not null, default: 0]
+  last_import_batch_id uuid
+  last_import_at timestamptz
+  updated_at timestamptz [not null]
+
+  indexes {
+    (org_id, customer_id, period_id, source_type) [unique]
+  }
+}
+
+Table audit_logs {
+  id bigint [pk, increment]
+  org_id uuid [not null]
+  customer_id uuid
+  user_id uuid
+  action varchar(48) [not null]
+  object_type varchar(48) [not null]
+  object_id varchar(64) [not null]
+  old_value jsonb
+  new_value jsonb
+  reason text
+  ip inet
+  user_agent text
+  request_id varchar(64)
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (org_id, created_at)
+    (object_type, object_id)
+    (customer_id, created_at)
+  }
+}
+
+// ---------- Relationships ----------
+Ref: memberships.org_id > organizations.id
+Ref: memberships.user_id > users.id
+Ref: membership_customers.membership_id > memberships.id
+Ref: membership_customers.customer_id > customer_enterprises.id
+Ref: customer_enterprises.org_id > organizations.id
+Ref: periods.org_id > organizations.id
+Ref: periods.customer_id > customer_enterprises.id
+Ref: import_batches.org_id > organizations.id
+Ref: import_batches.customer_id > customer_enterprises.id
+Ref: import_batches.period_id > periods.id
+Ref: import_rows.batch_id > import_batches.id
+Ref: business_documents.org_id > organizations.id
+Ref: business_documents.customer_id > customer_enterprises.id
+Ref: business_documents.period_id > periods.id
+Ref: business_documents.source_batch_id > import_batches.id
+Ref: business_lines.document_id > business_documents.id
+Ref: business_lines.org_id > organizations.id
+Ref: business_lines.customer_id > customer_enterprises.id
+Ref: business_lines.period_id > periods.id
+Ref: tickets.org_id > organizations.id
+Ref: tickets.customer_id > customer_enterprises.id
+Ref: tickets.period_id > periods.id
+Ref: tickets.source_batch_id > import_batches.id
+Ref: ticket_lines.ticket_id > tickets.id
+Ref: ticket_lines.org_id > organizations.id
+Ref: ticket_lines.customer_id > customer_enterprises.id
+Ref: tax_returns.org_id > organizations.id
+Ref: tax_returns.customer_id > customer_enterprises.id
+Ref: tax_returns.period_id > periods.id
+Ref: tax_returns.source_batch_id > import_batches.id
+Ref: tax_return_lines.tax_return_id > tax_returns.id
+Ref: tax_return_lines.org_id > organizations.id
+Ref: tax_return_lines.customer_id > customer_enterprises.id
+Ref: tax_return_lines.period_id > periods.id
+Ref: reconciliation_tables.org_id > organizations.id
+Ref: reconciliation_tables.customer_id > customer_enterprises.id
+Ref: reconciliation_tables.period_id > periods.id
+Ref: reconciliation_items.reconciliation_id > reconciliation_tables.id
+Ref: reconciliation_items.org_id > organizations.id
+Ref: reconciliation_items.customer_id > customer_enterprises.id
+Ref: reconciliation_items.period_id > periods.id
+Ref: filing_guidances.org_id > organizations.id
+Ref: filing_guidances.customer_id > customer_enterprises.id
+Ref: filing_guidances.period_id > periods.id
+Ref: filing_guidances.reconciliation_id > reconciliation_tables.id
+Ref: filing_guidance_lines.guidance_id > filing_guidances.id
+Ref: filing_guidance_lines.org_id > organizations.id
+Ref: filing_guidance_lines.customer_id > customer_enterprises.id
+Ref: filing_guidance_lines.period_id > periods.id
+Ref: data_coverage.org_id > organizations.id
+Ref: data_coverage.customer_id > customer_enterprises.id
+Ref: data_coverage.period_id > periods.id
+Ref: data_coverage.last_import_batch_id > import_batches.id
+Ref: audit_logs.org_id > organizations.id
+Ref: audit_logs.customer_id > customer_enterprises.id
+Ref: audit_logs.user_id > users.id
