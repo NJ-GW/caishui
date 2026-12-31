@@ -587,6 +587,11 @@ def run_checks(staged: bool) -> CheckReport:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     parser = argparse.ArgumentParser(description="S1 计划锚门禁检查")
     parser.add_argument("--staged", action="store_true", help="按 pre-commit 语义检查暂存区与当前任务路径范围")
     args = parser.parse_args(argv)
