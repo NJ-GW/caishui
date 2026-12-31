@@ -4,6 +4,8 @@
 用法：
     python tools/check_plan_anchor.py            # 检查当前工作区
     python tools/check_plan_anchor.py --staged   # pre-commit 调用，额外检查暂存路径范围
+    python tools/check_plan_anchor.py --diff-base <ref>
+        # 服务端 CI 调用：额外按 base 提交中的锚检查 <ref>...HEAD 的变更范围
 
 设计目标：用代码把《开工计划_v0.3.md》的门禁、字段来源与范围红线固定下来。
 不依赖第三方包，Python 3.11+（tomllib）。
@@ -564,7 +566,68 @@ def check_staged_scope(anchor: dict[str, Any], paths: list[str], report: CheckRe
             )
 
 
-def run_checks(staged: bool) -> CheckReport:
+def check_diff_scope(diff_base: str, report: CheckReport) -> None:
+    """服务端范围检查：按 base 提交里的锚校验 base...HEAD 的变更路径。
+
+    使用 base 而不是 HEAD 的锚，防止同一个 PR 先扩大 allowed_paths、再夹带越界文件。
+    与本地 pre-commit 一致：计划锚目录本身不在此项范围检查内（改锚仍须按协议再审）。
+    """
+    if not diff_base or diff_base.startswith("-"):
+        report.error(f"--diff-base 非法：{diff_base!r}")
+        return
+    resolved = git_output(
+        ["rev-parse", "--verify", "--quiet", "--end-of-options", f"{diff_base}^{{commit}}"]
+    )
+    if resolved.returncode != 0:
+        message = resolved.stderr.decode("utf-8", errors="replace").strip()
+        report.error(f"无法解析 --diff-base 提交 {diff_base}：{message or '未知错误'}")
+        return
+    base_commit = resolved.stdout.decode("utf-8", errors="replace").strip()
+
+    changed = git_output(
+        ["diff", "--name-only", "--no-renames", "-z", f"{base_commit}...HEAD"]
+    )
+    if changed.returncode != 0:
+        message = changed.stderr.decode("utf-8", errors="replace").strip()
+        report.error(f"无法读取相对 {diff_base} 的变更：{message}")
+        return
+    paths = [
+        path
+        for path in changed.stdout.decode("utf-8", errors="replace").split("\0")
+        if path
+    ]
+    if not paths:
+        report.warn(f"相对 {diff_base} 没有变更")
+        return
+
+    raw_anchor = git_output(["show", f"{base_commit}:{ANCHOR_REL}"])
+    if raw_anchor.returncode != 0:
+        message = raw_anchor.stderr.decode("utf-8", errors="replace").strip()
+        report.error(f"base 提交 {diff_base} 中找不到或无法读取 {ANCHOR_REL}：{message}")
+        return
+    try:
+        base_anchor = tomllib.loads(raw_anchor.stdout.decode("utf-8-sig"))
+    except (tomllib.TOMLDecodeError, UnicodeError) as exc:
+        report.error(f"base 提交 {diff_base} 中的 {ANCHOR_REL} 无法解析：{exc}")
+        return
+    task = base_anchor.get("current_task", {})
+    allowed = task.get("allowed_paths", [])
+    if not isinstance(allowed, list) or not allowed:
+        report.error(f"base 提交 {diff_base} 中的 current_task.allowed_paths 缺失或为空")
+        return
+    task_id = task.get("id", "?")
+    for path in paths:
+        normalized = path.replace("\\", "/")
+        if normalized.startswith("计划锚/"):
+            continue
+        if not path_allowed(normalized, allowed):
+            report.error(
+                f"服务端范围检查失败：{normalized} 越出 base 提交当前任务 {task_id} 的 allowed_paths"
+                f"（允许：{', '.join(map(str, allowed))}）"
+            )
+
+
+def run_checks(staged: bool, diff_base: str | None = None) -> CheckReport:
     report = CheckReport()
     anchor = load_anchor(report)
     if anchor is None:
@@ -582,6 +645,8 @@ def run_checks(staged: bool) -> CheckReport:
     if staged:
         paths = staged_paths(report)
         check_staged_scope(anchor, paths, report)
+    if diff_base is not None:
+        check_diff_scope(diff_base, report)
     scan_forbidden(anchor, paths, report)
     return report
 
@@ -594,9 +659,14 @@ def main(argv: list[str] | None = None) -> int:
             pass
     parser = argparse.ArgumentParser(description="S1 计划锚门禁检查")
     parser.add_argument("--staged", action="store_true", help="按 pre-commit 语义检查暂存区与当前任务路径范围")
+    parser.add_argument(
+        "--diff-base",
+        metavar="REF",
+        help="服务端 CI 语义：额外按 REF 提交中的锚检查 REF...HEAD 的变更路径范围",
+    )
     args = parser.parse_args(argv)
     try:
-        report = run_checks(args.staged)
+        report = run_checks(args.staged, args.diff_base)
     except Exception as exc:  # 兜底：脚本自身崩溃也必须阻断提交
         print(f"计划锚检查异常（已阻断）：{type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
@@ -616,7 +686,12 @@ def main(argv: list[str] | None = None) -> int:
         task = f"当前任务 {current.get('id', '?')}（{current.get('title', '')}）"
     except Exception:
         pass
-    print(f"计划锚检查通过{'（staged）' if args.staged else ''}。{task}")
+    mode = ""
+    if args.staged:
+        mode = "（staged）"
+    if args.diff_base:
+        mode = f"（diff-base {args.diff_base}）"
+    print(f"计划锚检查通过{mode}。{task}")
     return 0
 
 
