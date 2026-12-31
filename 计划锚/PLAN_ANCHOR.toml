@@ -1,6 +1,6 @@
 schema_version = 1
-anchor_version = "0.1.0"
-updated_at = "2026-12-31"
+anchor_version = "0.2.0"
+updated_at = "2027-01-01"
 phase = "设计冻结"
 status = "active"
 
@@ -16,20 +16,22 @@ note = "设计底稿在 D-7 通过前只是草稿；page/字段/动作只能引�
 
 [current_task]
 # 新的对话或 AI 会话从这里认领唯一任务；未列出的目录不得改动。
-id = "D12-REVIEW"
-title = "D-1/D-2 对象底座复审与冻结候选"
-kind = "design"
+id = "AI-GUARD-1"
+title = "本机人工批准记录与资产哈希校验加固"
+kind = "governance"
 allowed_paths = [
-  "设计/S1/**",
   "计划锚/**",
+  "tools/**",
+  ".github/**",
+  "AGENTS.md",
 ]
-deliverables = ["D-1", "D-2"]
+deliverables = []
 done_when = [
-  "D-1/D-2 逐表逐字段复审完毕；草稿矛盾（含租户键、时点、表样、枚举）列出处理结论",
-  "D-2 的 20 张表在 DBML 与数据字典中一致；字段、枚举、状态机、唯一键、迁移顺序可审查",
-  "仍依赖样本/税务师确认的事项显式列为 blockers，不伪装成已确认",
-  "追溯表补齐 D-1/D-2 行并运行 python tools/check_plan_anchor.py 通过",
-  "提交 D-1/D-2 冻结候选供用户评审；不得标 passed，不得开始 D-6 或写 S1 产品代码",
+  "人工批准记录放在工作区外目录，校验器只认外部记录，不再以 approver 名称黑名单或可写 CSV 作为批准依据",
+  "DELIVERABLES.csv 中任何 passed 交付物都必须在外部记录中匹配 item_id、approver、approved_at、产物与证据的 SHA-256；缺失、篡改、AI 自批或哈希变化即失败",
+  "提供人工写批准记录的工具与说明；本机 workspace-write 不得写入外部批准目录",
+  "在隔离副本执行正反例并通过，证据写入 计划锚/EVIDENCE/",
+  "不改变设计/S1 内容、不改变 D-1～D-7/W-1～W-4 状态；完成后由用户决定下一任务",
 ]
 
 [gates]
