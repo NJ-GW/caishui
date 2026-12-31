@@ -22,8 +22,6 @@ kind = "design"
 allowed_paths = [
   "设计/S1/**",
   "计划锚/**",
-  ".github/**",
-  "tools/**",
 ]
 deliverables = ["D-1", "D-2"]
 done_when = [
