@@ -44,6 +44,7 @@
    - 锚相关文件（`计划锚/**`）可随时更新，但**任务切换/放宽路径必须单独先提交**；业务文件按 HEAD 中记录的任务范围检查，防止同一次提交里自行放宽路径。
    - 没有任何 `HEAD` 的首次基线提交只检查结构与禁止项，不做路径范围检查。
    - 范围之外的改动会被 hook 拒绝；不要用 `--no-verify` 绕过。
+9. `passed` 交付物必须匹配工作区外人工批准记录 `D:\caishui-approval\approvals.json` 的 `approver`、`approved_at` 与产物/证据 SHA-256；详见 `计划锚/人工批准记录说明.md`。CI 显式跳过外部记录，仅由后续公开仓库远端人工审阅兜底。
 
 ## 当前状态（2027-01-01）
 
@@ -64,6 +65,9 @@ python tools/check_plan_anchor.py --staged
 
 # 查看钩子是否启用
 git config --get core.hooksPath
+
+# 人类写入工作区外批准记录（不要在 AI workspace-write 内运行）
+python tools/record_approval.py --item D-2 --approver "指定评审人" --approved-at 2027-01-01
 ```
 
 ## 如何修改计划
