@@ -1,0 +1,56 @@
+实际运行命令与结论如下，均为只读：
+- `git rev-parse HEAD` 输出 `f887751715c2b5433d459ca2211a8d013866c7b5`，与 `brief` 中的 `head_sha` 一致；`git status --porcelain` 为空。
+- `git diff --name-status c789ca4b7f048c0fde16fb32fb88fae18882946f...HEAD` 列出 14 个改动文件：`AGENTS.md`、`tools/review_gate.py`、`tools/test_review_gate.py`、`计划锚/DECISIONS.md`、`计划锚/PLAN_ANCHOR.toml`、`计划锚/README.md`、`计划锚/第三审核Agent与合并流程.md` 及 7 个 `计划锚/EVIDENCE/AI-GUARD-2-PR8-*` 文件；这些文件全部落在 base 任务 `allowed_paths` 内，设计/S1、`DELIVERABLES.csv`、`TRACEABILITY.csv`、`开工计划_v0.3.md`、`.github/**`、`tools/check_plan_anchor.py` 均未改动。
+- `python tools/check_plan_anchor.py` 退出码 0，输出「计划锚检查通过。当前任务 AI-GUARD-2…」；`python tools/check_plan_anchor.py --diff-base c789ca4b7f048c0fde16fb32fb88fae18882946f` 退出码 0。
+- 运行 `python tools/test_review_gate.py -v`：20 项 unittest 全部通过并输出 OK；`pytest` 未安装，因此改为直接运行 `unittest`。该结果与 `premerge-tests-2.txt` 记录的 20 项一致。
+- 另外只读调用 `validate_report` 和 `find_report_in_text` 复核：合法 pass 报告返回 `[]`；`business_alignment=not_applicable`、`verdict=needs_changes`、`schema_version=true/1.0`、越界路径、额外 fail 检查以及同一消息出现两个报告块，均被拒绝或返回 None（fail-closed）。同时确认 `REQUIRED_PASS_CHECKS` 已包含 `scope_boundary`、`plan_anchor_validation`、`business_alignment` 三项，`schema_version` 严格为 int，`session_worktree` 要求审核会话为 `pi`。
+- 核对仓库分支历史：锚点切换（`48d7c0b`）与任务产出分两次提交；`f887751` 只包含代码修补、新增回归测试和证据文件；`review_gate.py` 只在 Docker 容器内读取 `/reviewer/token`，仓库和工具中未发现任何令牌或 secret。
+- `plan-anchor` CI 依据 `brief` 为 SUCCESS，且 `plan_anchor_ci_green=true`；由于只读环境没有 GitHub 写权限，且本次审核只允许只读操作，未再查询远端。
+
+```json
+{
+  "schema_version": 1,
+  "verdict": "pass",
+  "pr_number": 8,
+  "head_sha": "f887751715c2b5433d459ca2211a8d013866c7b5",
+  "base_sha": "c789ca4b7f048c0fde16fb32fb88fae18882946f",
+  "task_id": "AI-GUARD-2",
+  "reviewed_at": "2027-01-01T22:46:28+08:00",
+  "summary": "改动全部落在 base 任务 allowed_paths 内，计划锚校验与 20 项离线测试通过，ADR-0005 文档、门禁工具及合并前证据齐备且第三轮阻断项已修复，可进入 hereviewer 形式批准与后续合并流程。",
+  "checks": [
+    {
+      "id": "scope_boundary",
+      "status": "pass",
+      "evidence": "git diff --name-status c789ca4b7f048c0fde16fb32fb88fae18882946f...HEAD 实际改动 14 个文件：AGENTS.md、tools/review_gate.py、tools/test_review_gate.py、计划锚/DECISIONS.md、计划锚/PLAN_ANCHOR.toml、计划锚/README.md、计划锚/第三审核Agent与合并流程.md、计划锚/EVIDENCE/AI-GUARD-2-PR8-{premerge.md,premerge-update-2.md,premerge-tests.txt,premerge-tests-2.txt,round1-review.txt,round2-review.txt,round3-review.txt}；base 提交任务 AI-GUARD-1 的 allowed_paths 为 计划锚/**、tools/**、.github/**、AGENTS.md，全部文件均在范围内，scope_violations 为空；锚切换提交 48d7c0b 与产出提交分离。"
+    },
+    {
+      "id": "plan_anchor_validation",
+      "status": "pass",
+      "evidence": "python tools/check_plan_anchor.py 退出码 0，输出“计划锚检查通过。当前任务 AI-GUARD-2（独立第三审核 Agent 与正式批准、合并分离（方案 A））”；python tools/check_plan_anchor.py --diff-base c789ca4b7f048c0fde16fb32fb88fae18882946f 退出码 0，输出“计划锚检查通过（diff-base c789ca4b7f048c0fde16fb32fb88fae18882946f）”。brief 中 plan-anchor CI 为 COMPLETED/SUCCESS 且 plan_anchor_ci_green=true（未自行用 gh 查询远端 CI）。"
+    },
+    {
+      "id": "business_alignment",
+      "status": "pass",
+      "evidence": "diff 未触及 设计/S1/**、计划锚/DELIVERABLES.csv、计划锚/TRACEABILITY.csv、开工计划_v0.3.md、.github/**、tools/check_plan_anchor.py；PLAN_ANCHOR.toml 仅改 current_task 的 id/title/done_when，gates/blockers/交付物状态未变；DECISIONS.md 追加 ADR-0005（Accepted，来源用户确认），AGENTS.md 增加红线 6 指向 ADR-0005 与流程文档，流程文档与 ADR-0005 口径一致（证据先于合并、最终元数据合并后经证据 PR 补录）；未新增对象/字段/枚举/页面，未引入依赖或构建链。done_when 逐条核对：① ADR/流程/提示词已落文且报告绑定 PR/head/base/task；② prepare/validate_report/approve/merge 门禁齐备，needs_changes、核验缺项、CI 未成功、范围越界均拒绝，令牌仅由隔离容器读取；③ 当前 head 已含合并前证据（premerge*.txt/md、round1～round3 审核报告），最终通过报告/批准链接/合并记录按 done_when 允许在合并后证据 PR 补录；④ 设计内容与 D-1～D-7/W-1～W-4 及 DELIVERABLES.csv 状态未改。独立复核 review_gate.validate_report：合法 pass 返回 []，business_alignment=not_applicable、verdict=needs_changes、schema_version=true/1.0、越界路径、额外 fail 检查均被拒；find_report_in_text 对同一消息双报告块返回 None；session_worktree 要求 agent==pi、工作树独立、HEAD 等于 PR head、status 干净；hereviewer 全部 reviews 的 CHANGES_REQUESTED 阻断且当前 head APPROVED 幂等。"
+    },
+    {
+      "id": "tests",
+      "status": "pass",
+      "evidence": "python tools/test_review_gate.py -v 实际运行 20 项 unittest 全部 OK（pytest 未安装，改用直接运行 unittest 脚本）；与 计划锚/EVIDENCE/AI-GUARD-2-PR8-premerge-tests-2.txt 记录一致。另以 python -B 只读复跑 validate_report/find_report_in_text 正反例均符合预期（含第三轮阻断项 business_alignment=not_applicable 现被拒绝）。"
+    }
+  ],
+  "blocking_findings": [],
+  "non_blocking_findings": [
+    "tools/review_gate.py 通过 Orca 会话 ID 提取报告，无法证明该会话实际使用了 prepare 生成的提示词（主 AI 宿主为 danger-full-access）；流程文档 §4 已披露该边界，属流程级而非 OS 级隔离。",
+    "validate_report 允许 verdict=pass 时 tests=not_applicable；本 PR 含 tools/test_review_gate.py，后续可考虑在存在自动化测试时要求 tests=pass，但当前口径符合审核提示词输出规则，不构成阻断。",
+    "本次审核运行 python 时在审核工作树生成了被 .gitignore 忽略的 tools/__pycache__/；git status --porcelain 仍为空，未改动任何受版本控制文件。"
+  ],
+  "not_reviewed": [
+    "未运行 Docker，也未验证 docker_hereviewer_approve（镜像 chenp/synthadoc:1.6.0、卷 caishui-reviewer-home 挂载 /reviewer/token、--dns 8.8.8.8、向 GitHub 提交 APPROVE）的实际链路，按审核权限禁止使用 Docker 与 hereviewer 凭据。",
+    "未用 gh 或任何凭据独立查询 GitHub 上 PR #8 的实时 statusCheckRollup、reviews、分支保护规则、评论与 Actions 运行详情；plan-anchor CI 结论取自 brief 的 ci 与 plan_anchor_ci_green 字段。",
+    "未验证真实 Orca 会话下 prepare/approve/merge 的端到端执行（需 GitHub 认证与写操作，超出只读权限）。",
+    "未读取主 AI 聊天记录、DSH Timeline、scratch/ 与 D:\\caishui-pilot；历史三轮审核证据文件仅读取并核对与本 head 相关结论，未逐字复核其全部剩余内容。",
+    "未对 设计/S1/**、prototype/**、历史版本/** 的内容做业务复审（本次 diff 未改动它们，仅确认未改动）。"
+  ]
+}
+```
