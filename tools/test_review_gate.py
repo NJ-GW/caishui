@@ -99,6 +99,16 @@ class ValidateReportTests(unittest.TestCase):
         errors = rg.validate_report(report, **kwargs())
         self.assertTrue(any("business_alignment" in e for e in errors), errors)
 
+    def test_business_alignment_not_applicable_on_pass_rejected(self):
+        report = make_report()
+        report["checks"][2]["status"] = "not_applicable"
+        errors = rg.validate_report(report, **kwargs())
+        self.assertTrue(any("business_alignment" in e for e in errors), errors)
+
+    def test_bool_schema_version_rejected(self):
+        errors = rg.validate_report(make_report(schema_version=True), **kwargs())
+        self.assertTrue(any("schema_version" in e for e in errors), errors)
+
     def test_non_string_values_fail_closed_without_typeerror(self):
         report = make_report(verdict=["pass"])
         report["checks"][0]["status"] = {"bad": True}
@@ -190,6 +200,27 @@ class ReviewStateTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertEqual(len(reviews), 1)
         self.assertEqual(reviews[0]["state"], "APPROVED")
+
+    def test_session_worktree_requires_pi_agent(self):
+        fake = completed(
+            json.dumps(
+                {
+                    "ok": True,
+                    "result": {
+                        "places": [
+                            {
+                                "state": "done",
+                                "agent": "dsh",
+                                "worktreeId": "x::" + str(rg.ROOT.parent),
+                            }
+                        ]
+                    },
+                }
+            )
+        )
+        with patch.object(rg, "run", return_value=fake):
+            with self.assertRaises(rg.GateError):
+                rg.session_worktree("fake-session", HEAD)
 
     def test_pr_files_pagination_reads_later_pages(self):
         page1 = [{"filename": f"tools/f{i}.py", "status": "modified"} for i in range(100)]

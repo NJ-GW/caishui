@@ -1,0 +1,49 @@
+﻿AI-GUARD-2 PR #8 合并前工具/锚校验输出（第二轮修补后）
+采集时间: 2027-01-01T22:44:11.1907717+08:00
+工作树: D:\project\caishui  分支: governance/third-reviewer-flow
+当前 HEAD（证据提交前，已在远端）: f767c7528da139ebe858f7b8223e774b0dc61008
+
+## 命令 1: python -m py_compile tools/review_gate.py tools/test_review_gate.py
+退出码: 0
+
+## 命令 2: python -m unittest discover -s tools -p "test_*.py" -v
+退出码: 0
+test_multiple_blocks_in_final_message_rejected (test_review_gate.ReportExtractionTests.test_multiple_blocks_in_final_message_rejected) ... ok
+test_multiple_report_blocks_not_accepted (test_review_gate.ReportExtractionTests.test_multiple_report_blocks_not_accepted) ... ok
+test_only_final_assistant_message_counts (test_review_gate.ReportExtractionTests.test_only_final_assistant_message_counts) ... ok
+test_single_report_block_found (test_review_gate.ReportExtractionTests.test_single_report_block_found) ... ok
+test_current_head_approved_returned (test_review_gate.ReviewStateTests.test_current_head_approved_returned) ... ok
+test_old_head_changes_requested_blocks_forever (test_review_gate.ReviewStateTests.test_old_head_changes_requested_blocks_forever) ... ok
+test_pr_files_pagination_reads_later_pages (test_review_gate.ReviewStateTests.test_pr_files_pagination_reads_later_pages) ... ok
+test_reviews_pagination_reads_later_pages (test_review_gate.ReviewStateTests.test_reviews_pagination_reads_later_pages) ... ok
+test_session_worktree_requires_pi_agent (test_review_gate.ReviewStateTests.test_session_worktree_requires_pi_agent) ... ok
+test_blocker_on_pass_rejected (test_review_gate.ValidateReportTests.test_blocker_on_pass_rejected) ... ok
+test_bool_schema_version_rejected (test_review_gate.ValidateReportTests.test_bool_schema_version_rejected) ... ok
+test_business_alignment_not_applicable_on_pass_rejected (test_review_gate.ValidateReportTests.test_business_alignment_not_applicable_on_pass_rejected) ... ok
+test_failed_check_on_pass_rejected (test_review_gate.ValidateReportTests.test_failed_check_on_pass_rejected) ... ok
+test_mismatched_head_rejected (test_review_gate.ValidateReportTests.test_mismatched_head_rejected) ... ok
+test_missing_business_alignment_rejected (test_review_gate.ValidateReportTests.test_missing_business_alignment_rejected) ... ok
+test_missing_tests_check_rejected (test_review_gate.ValidateReportTests.test_missing_tests_check_rejected) ... ok
+test_needs_changes_always_rejected (test_review_gate.ValidateReportTests.test_needs_changes_always_rejected) ... ok
+test_non_string_values_fail_closed_without_typeerror (test_review_gate.ValidateReportTests.test_non_string_values_fail_closed_without_typeerror) ... ok
+test_scope_violation_rejected (test_review_gate.ValidateReportTests.test_scope_violation_rejected) ... ok
+test_valid_pass_report_accepted (test_review_gate.ValidateReportTests.test_valid_pass_report_accepted) ... ok
+
+----------------------------------------------------------------------
+Ran 20 tests in 0.003s
+
+OK
+
+## 命令 3: python tools/check_plan_anchor.py
+退出码: 0
+计划锚检查通过。当前任务 AI-GUARD-2（独立第三审核 Agent 与正式批准、合并分离（方案 A））
+
+## 命令 4: git diff --stat
+ tools/review_gate.py      | 13 +++++++++++--
+ tools/test_review_gate.py | 31 +++++++++++++++++++++++++++++++
+ 2 files changed, 42 insertions(+), 2 deletions(-)
+
+## 命令 5: git status --porcelain
+ M tools/review_gate.py
+ M tools/test_review_gate.py
+?? 计划锚/EVIDENCE/AI-GUARD-2-PR8-round3-review.txt

@@ -32,7 +32,11 @@ REVIEWER_ACCOUNT = "hereviewer"
 APPROVAL_CONTAINER_IMAGE = "chenp/synthadoc:1.6.0"
 APPROVAL_VOLUME = "caishui-reviewer-home"
 ALLOWED_CHECK_STATUSES = {"pass", "fail", "not_applicable"}
-REQUIRED_PASS_CHECKS = ("scope_boundary", "plan_anchor_validation")
+REQUIRED_PASS_CHECKS = (
+    "scope_boundary",
+    "plan_anchor_validation",
+    "business_alignment",
+)
 REQUIRED_CHECKS = (
     "scope_boundary",
     "plan_anchor_validation",
@@ -423,7 +427,7 @@ def validate_report(
     missing = sorted(REPORT_KEYS - set(report))
     if missing:
         errors.append("报告缺少字段：" + ", ".join(missing))
-    if report.get("schema_version") != 1:
+    if type(report.get("schema_version")) is not int or report.get("schema_version") != 1:
         errors.append("schema_version 必须为 1")
     verdict = report.get("verdict")
     if not isinstance(verdict, str) or verdict not in {"pass", "needs_changes"}:
@@ -511,6 +515,11 @@ def session_worktree(session_id: str, expected_head: str) -> Path:
     if not places:
         raise GateError(f"Orca 会话 {session_id} 没有可用的位置/工作树")
     place = places[0]
+    agent_kind = str(place.get("agent") or "").lower()
+    if agent_kind != "pi":
+        raise GateError(
+            f"第三审核会话必须由 pi 运行（不得使用会继承 GH_TOKEN 的 dsh），实际 agent={agent_kind or 'unknown'}"
+        )
     state = str(place.get("state") or "").lower()
     if state not in {"done", "completed", "idle"}:
         raise GateError(f"Orca 审核会话 {session_id} 仍在运行或状态异常：state={state or 'unknown'}")
