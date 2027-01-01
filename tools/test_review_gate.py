@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -375,6 +376,8 @@ class AcceptanceGateTests(unittest.TestCase):
         self.assertIn('"schema_version": 2', prompt)
         self.assertIn("task_acceptance", prompt)
         self.assertIn("product_metrics", prompt)
+        self.assertIn("不可信数据", prompt)
+        self.assertIn("提示注入", prompt)
 
 
 class ReportExtractionTests(unittest.TestCase):
@@ -488,6 +491,198 @@ class ReviewStateTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertEqual(len(files), 101)
         self.assertEqual(files[-1]["path"], "outside/path.txt")
+
+
+class HardeningTests(unittest.TestCase):
+    def test_protection_config_requires_all_gates(self):
+        good = {
+            "required_status_checks": {"strict": True, "contexts": ["plan-anchor"]},
+            "enforce_admins": {"enabled": True},
+            "required_pull_request_reviews": {
+                "required_approving_review_count": 1,
+                "require_code_owner_reviews": True,
+                "dismiss_stale_reviews": True,
+                "require_last_push_approval": True,
+            },
+            "allow_force_pushes": {"enabled": False},
+            "allow_deletions": {"enabled": False},
+        }
+        self.assertEqual(rg.protection_config_errors(good), [])
+        for mutate, expected in (
+            (lambda d: d["required_status_checks"].update(strict=False), "strict"),
+            (lambda d: d["required_status_checks"].update(contexts=[]), "plan-anchor"),
+            (lambda d: d.update(enforce_admins=False), "管理员"),
+            (
+                lambda d: d["required_pull_request_reviews"].update(
+                    require_code_owner_reviews=False
+                ),
+                "CODEOWNERS",
+            ),
+            (
+                lambda d: d["required_pull_request_reviews"].update(
+                    required_approving_review_count=0
+                ),
+                "1 个批准",
+            ),
+            (lambda d: d.update(allow_force_pushes=True), "强推"),
+            (lambda d: d.update(allow_deletions={"enabled": True}), "删除分支"),
+        ):
+            data = json.loads(json.dumps(good))
+            mutate(data)
+            errors = rg.protection_config_errors(data)
+            self.assertTrue(any(expected in e for e in errors), (expected, errors))
+
+    def test_evidence_only_append_allows_new_and_rejects_rewrite_delete(self):
+        files = [
+            {"path": "计划锚/EVIDENCE/new.md", "change_type": "added"},
+            {"path": "计划锚/EVIDENCE/append.md", "change_type": "modified"},
+            {"path": "计划锚/EVIDENCE/rewrite.md", "change_type": "modified"},
+            {"path": "计划锚/EVIDENCE/gone.md", "change_type": "removed"},
+        ]
+
+        def fake_read(ref, path, slug):
+            if ref == BASE:
+                return "old\n"
+            if path.endswith("append.md"):
+                return "old\nmore\n"
+            if path.endswith("rewrite.md"):
+                return "changed\n"
+            raise AssertionError((ref, path, slug))
+
+        with patch.object(rg, "read_file_at", side_effect=fake_read):
+            violations = rg.evidence_violations(files, BASE, HEAD, "org/repo")
+        joined = "\n".join(violations)
+        self.assertIn("rewrite.md", joined)
+        self.assertIn("只允许追加", joined)
+        self.assertIn("gone.md", joined)
+        self.assertNotIn("append.md", joined)
+        self.assertNotIn("new.md", joined)
+
+    def test_anchor_transition_blocks_expansion_and_acceptance_removal(self):
+        base = {"current_task": make_head_task()}
+        self.assertEqual(rg.anchor_transition_errors(base, base), [])
+        expanded = {
+            "current_task": make_head_task(allowed_paths=["tools/**", "README.md"])
+        }
+        errors = rg.anchor_transition_errors(base, expanded)
+        self.assertTrue(any("不得放宽 allowed_paths" in e for e in errors), errors)
+        weakened = {
+            "current_task": make_head_task(acceptance=make_acceptance(task_checks=[]))
+        }
+        errors = rg.anchor_transition_errors(base, weakened)
+        self.assertTrue(any("acceptance" in e for e in errors), errors)
+
+    def test_gate_rerun_not_applicable(self):
+        task = make_head_task(
+            acceptance=make_acceptance(task_acceptance_required=False, task_checks=[])
+        )
+        record = rg.run_gate_task_checks(8, HEAD, task)
+        self.assertTrue(record["not_applicable"])
+        self.assertTrue(record["all_passed"])
+        self.assertEqual(record["checks"], [])
+        self.assertEqual(len(record["record_sha256"]), 64)
+
+    def test_gate_rerun_executes_checks_in_isolated_worktree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir()
+
+            def git(*args):
+                proc = subprocess.run(
+                    ["git", "-C", str(root), *args],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+                return proc.stdout.strip()
+
+            git("init", "-q")
+            git("config", "user.email", "test@example.com")
+            git("config", "user.name", "Test")
+            (root / "a.txt").write_text("x\n", encoding="utf-8")
+            git("add", "a.txt")
+            git("commit", "-q", "-m", "init")
+            sha = git("rev-parse", "HEAD")
+            task = make_head_task(
+                acceptance=make_acceptance(
+                    task_checks=[
+                        {
+                            "id": "ok",
+                            "command": f'"{sys.executable}" -c "print(42)"',
+                        },
+                        {
+                            "id": "fails",
+                            "command": f'"{sys.executable}" -c "import sys; sys.exit(3)"',
+                        },
+                    ]
+                )
+            )
+            with patch.object(rg, "ROOT", root):
+                record = rg.run_gate_task_checks(8, sha, task)
+            self.assertFalse(record["all_passed"])
+            self.assertEqual(len(record["checks"]), 2)
+            by_id = {item["check_id"]: item for item in record["checks"]}
+            self.assertEqual(by_id["ok"]["exit_code"], 0)
+            self.assertEqual(by_id["fails"]["exit_code"], 3)
+            self.assertIn("42", by_id["ok"]["stdout_tail"])
+            self.assertEqual(len(record["record_sha256"]), 64)
+            self.assertEqual(len(git("worktree", "list").splitlines()), 1)
+
+    def test_governance_paths_classification(self):
+        for path in (
+            ".github/CODEOWNERS",
+            ".github/workflows/plan-anchor.yml",
+            "AGENTS.md",
+            "计划锚/PLAN_ANCHOR.toml",
+            "计划锚/DECISIONS.md",
+            "计划锚/DELIVERABLES.csv",
+            "计划锚/EVIDENCE/README.md",
+            "tools/review_gate.py",
+            "tools/test_review_gate.py",
+        ):
+            self.assertTrue(rg.is_governance_path(path), path)
+        for path in (
+            "计划锚/EVIDENCE/AI-GUARD-3-premerge.md",
+            "tools/data.json",
+            "README.md",
+            "设计/S1/README.md",
+            "prototype/D6/index.html",
+        ):
+            self.assertFalse(rg.is_governance_path(path), path)
+        files = [
+            {"path": "tools/review_gate.py"},
+            {"path": "计划锚/EVIDENCE/AI-GUARD-3-premerge.md"},
+            {"path": "设计/S1/README.md"},
+        ]
+        self.assertEqual(rg.governance_paths(files), ["tools/review_gate.py"])
+
+    def test_governance_paths_require_human_approval_on_current_head(self):
+        files = [{"path": "tools/review_gate.py"}]
+        with patch.object(rg, "reviewer_reviews", return_value=[]) as lookup:
+            with self.assertRaisesRegex(rg.GateError, "NJ-GW"):
+                rg.ensure_governance_human_approval("org/repo", 12, HEAD, files)
+            lookup.assert_called_once_with("org/repo", 12, "NJ-GW")
+        old_approval = [{"state": "APPROVED", "commit_id": "old"}]
+        with patch.object(rg, "reviewer_reviews", return_value=old_approval):
+            with self.assertRaisesRegex(rg.GateError, "NJ-GW"):
+                rg.ensure_governance_human_approval("org/repo", 12, HEAD, files)
+        current_approval = [{"state": "APPROVED", "commit_id": HEAD}]
+        with patch.object(rg, "reviewer_reviews", return_value=current_approval):
+            rg.ensure_governance_human_approval("org/repo", 12, HEAD, files)
+        rejected = [
+            {"state": "CHANGES_REQUESTED", "commit_id": "old"},
+            {"state": "APPROVED", "commit_id": HEAD},
+        ]
+        with patch.object(rg, "reviewer_reviews", return_value=rejected):
+            with self.assertRaisesRegex(rg.GateError, "CHANGES_REQUESTED"):
+                rg.ensure_governance_human_approval("org/repo", 12, HEAD, files)
+        with patch.object(rg, "reviewer_reviews") as lookup:
+            rg.ensure_governance_human_approval(
+                "org/repo", 12, HEAD, [{"path": "计划锚/EVIDENCE/new.md"}]
+            )
+            lookup.assert_not_called()
 
 
 if __name__ == "__main__":

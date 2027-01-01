@@ -46,6 +46,7 @@
    - 范围之外的改动会被 hook 拒绝；不要用 `--no-verify` 绕过。
 9. `passed` 交付物必须匹配工作区外人工批准记录 `D:\caishui-approval\approvals.json` 的 `approver`、`approved_at` 与产物/证据 SHA-256；详见 `计划锚/人工批准记录说明.md`。CI 显式跳过外部记录，仅由后续公开仓库远端人工审阅兜底。
 10. `current_task.acceptance` 必须声明三层验收契约：`task_acceptance_required` 为 true 时必须列出可执行 `task_checks`（id/command/expected）；`product_metrics_required` 为 true 时必须列出 `metrics`（id/name/source/method/target）且不得有 open blocker；为 false 的项必须写明不适用理由。校验器会检查这些字段及互斥规则。
+11. 治理路径（`.github/**`、`AGENTS.md`、`计划锚/*.md`、`计划锚/*.toml`、`计划锚/*.csv`、`计划锚/EVIDENCE/README.md`、`tools/*.py`）在 `.github/CODEOWNERS` 中只归 `@NJ-GW`，其 PR 必须由 `@NJ-GW` 在当前 head 正式批准；其余路径归 `@hereviewer`。同一任务的 PR 禁止削弱验收/门禁、扩大允许路径或改写既有证据；`tools/review_gate.py` 会独立重跑 `task_checks` 并检查远端分支保护，详见 ADR-0007。
 
 ## 三层验收契约（ADR-0006）
 
@@ -53,6 +54,13 @@
 - **L2 任务级 AI 实机验收**：第三审核 Agent 在独立工作树中按当前任务 `task_checks` 实际运行命令并记录 `exit_code/observed`，不能用读代码代替；行为改动任务必须启用。
 - **L3 产品级业务指标**：仅试点/发布验证任务启用；`metrics` 写明数据来源、方法、目标，第三审核 Agent 独立验证并记录数据集、基线与实测值。存在 open blocker 或缺样本/基线时不得启用或标记通过。
 - 当前治理任务未进入试点/发布验证，因此 `product_metrics_required = false` 并写明理由；任务级验收为运行全部离线单元测试。
+
+## 审核门禁加固（ADR-0007）
+
+- **治理路径人类门**：`.github/CODEOWNERS` 将治理路径只指派给 `@NJ-GW`；`review_gate.py` 在 `approve` 与 `merge` 前检查 `@NJ-GW` 是否在当前 head 正式 `APPROVED`，并拒绝任何仍有效的 `CHANGES_REQUESTED`。bot 与 `@hereviewer` 的批准不能替代人类批准。
+- **受信变更**：同一任务在 PR 中不能修改 `done_when`/`acceptance`、`gates`/`forbidden`/`authority`，不能扩大 `allowed_paths`、不能移除 base 中 open blocker；`计划锚/EVIDENCE/` 既有文件只允许纯追加。跨任务切换仍需用户确认并单独审阅锚。
+- **独立重跑与保护漂移**：`review_gate.py` 用干净临时 worktree 重跑当前 head 的 `task_checks` 并记录退出码与结果哈希；同时读取远端 main 分支保护，要求 strict、`plan-anchor`、管理员同样受保护、至少 1 个批准、Code Owner 审阅、新提交需重新批准、禁止强推/删除。读取失败或任一漂移都拒绝。
+- **已知残余风险（用户 m08659 决定豁免 P0-1）**：`hereviewer` 令牌卷和 NJ-GW 管理员凭据仍可能被主 AI 所在宿主访问；本轮不追加 OS 级隔离，不宣称两把钥匙已系统层分离。治理路径的人类批准必须由用户在 GitHub 上亲自完成。
 
 ## 当前状态（2027-01-02）
 
