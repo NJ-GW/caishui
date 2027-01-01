@@ -1,0 +1,84 @@
+## 审核执行记录
+
+实际运行的只读命令与结论：
+- `git rev-parse HEAD`：返回 `6419b7f58465d3281bc99624851e56fb6294e97f`，与 brief 中指定的 `head_sha` 一致。
+- `git diff --name-status 6fdcadb50bed089c2eee4a5d6534c652c88f930e...HEAD`：共 11 个文件，分布在 `AGENTS.md`、`tools/**`、`计划锚/**`，全部落在 base 任务 `allowed_paths`（允许路径）内；未改动 `设计/S1`、`DELIVERABLES.csv`、`TRACEABILITY.csv`、`.github`。
+- `python tools/check_plan_anchor.py`：退出码 0，输出“计划锚检查通过”。
+- `python tools/check_plan_anchor.py --diff-base 6fdcadb50bed089c2eee4a5d6534c652c88f930e`：退出码 0，输出“计划锚检查通过（diff-base …）”。
+- `python -m unittest discover -s tools -p test_*.py -v`（对应任务锚 `task_checks.unit-tests`）：退出码 0，输出 `Ran 49 tests ... OK`。
+- 另外，我还读取了 `计划锚/EVIDENCE/AI-GUARD-2-PR10-premerge.md` 和 `计划锚/EVIDENCE/AI-GUARD-2-PR10-premerge-tests.txt`，并复核了其内容与当前 head 的产物。
+
+结论：该 PR 的改动、门禁实现、回归测试和三层验收契约都与 `done_when` 和 ADR-0006 对齐；我在当前 head 上独立复跑了相关命令，结果全部通过，因此判定为 `pass`。仅有一项非阻断性的证据文字表述不一致：证据文件称 `task_checks` 包含“锚检查单测、审核门禁单测、计划锚检查”三项，而实际任务锚只声明了单项 `unit-tests`。
+
+```json
+{
+  "schema_version": 2,
+  "verdict": "pass",
+  "pr_number": 10,
+  "head_sha": "6419b7f58465d3281bc99624851e56fb6294e97f",
+  "base_sha": "6fdcadb50bed089c2eee4a5d6534c652c88f930e",
+  "task_id": "AI-GUARD-2",
+  "reviewed_at": "2027-01-02T02:25:00+08:00",
+  "summary": "PR #10 在当前 head 上范围合规、锚校验与 49 项离线回归测试全部通过，三层验收契约与门禁实现逐条满足 done_when，合并前证据已提交，判定通过。",
+  "checks": [
+    {
+      "id": "scope_boundary",
+      "status": "pass",
+      "evidence": "git diff --name-status 6fdcadb...HEAD 列出 11 个文件：AGENTS.md、tools/check_plan_anchor.py、tools/review_gate.py、tools/test_check_plan_anchor_acceptance.py、tools/test_review_gate.py、计划锚/DECISIONS.md、计划锚/EVIDENCE/AI-GUARD-2-PR10-premerge.md、计划锚/EVIDENCE/AI-GUARD-2-PR10-premerge-tests.txt、计划锚/PLAN_ANCHOR.toml、计划锚/README.md、计划锚/第三审核Agent与合并流程.md；全部落在 base 任务 allowed_paths（计划锚/**、tools/**、.github/**、AGENTS.md）内；git diff --stat 对 设计/S1、计划锚/DELIVERABLES.csv、计划锚/TRACEABILITY.csv、.github 均无输出。"
+    },
+    {
+      "id": "plan_anchor_validation",
+      "status": "pass",
+      "evidence": "python tools/check_plan_anchor.py -> 退出码 0「计划锚检查通过。当前任务 AI-GUARD-2…」；python tools/check_plan_anchor.py --diff-base 6fdcadb50bed089c2eee4a5d6534c652c88f930e -> 退出码 0「计划锚检查通过（diff-base 6fdcadb…）」；git rev-parse HEAD = 6419b7f58465d3281bc99624851e56fb6294e97f 与 brief head_sha 一致；brief 中 plan_anchor_ci_green=true（plan-anchor SUCCESS）。"
+    },
+    {
+      "id": "business_alignment",
+      "status": "pass",
+      "evidence": "对照 AGENTS.md 红线与 ADR-0006：未新增对象/字段/枚举/页面，未改动 设计/S1、D-1～D-7/W-1～W-4 状态、DELIVERABLES.csv/TRACEABILITY.csv；PLAN_ANCHOR.toml 仅更新 current_task 标题/done_when 并新增 acceptance 契约；check_plan_anchor.py 新增 validate_acceptance（校验 schema_version、布尔标志、task_checks/metrics 字段、唯一 id、required=true 时非空、required=false 时须空且必须有非空理由、product_metrics_required=true 遇 open blocker（BLK-SAMPLE-1/BLK-TAX-ADVISOR-1）拒绝）；review_gate.py 新增 brief schema_version=2 注入 acceptance、报告 schema_version=2 强制六项检查、_validate_acceptance_checks 校验 runs/exit_code/command 与锚一致、measurements 覆盖 metrics 且 dataset/baseline/value 非空、required=false 强制 not_applicable，且 acceptance 自身无效时 fail-closed 阻断；未新增 hereviewer 令牌存储（令牌仍只在隔离 Docker 卷内读取）；verdict=needs_changes 始终拒绝。当前任务 product_metrics_required=false 与 BLK-SAMPLE-1/BLK-TAX-ADVISOR-1 open 事实一致。"
+    },
+    {
+      "id": "tests",
+      "status": "pass",
+      "evidence": "实际运行 python -m unittest discover -s tools -p test_*.py -v，退出码 0，Ran 49 tests ... OK；覆盖缺 acceptance、缺 task_checks、command 不一致、exit_code 非零/布尔、未声明 check_id、未声明 metric_id、缺 dataset/baseline/measurement、value 为布尔、open blocker 启用产品指标、required=false 却写 pass、schema_version=1 拒绝等拒绝场景。"
+    },
+    {
+      "id": "task_acceptance",
+      "status": "pass",
+      "evidence": "task.acceptance.task_acceptance_required=true，已逐条实际运行 task_checks 中唯一检查 unit-tests 并记录真实退出码与输出。",
+      "runs": [
+        {
+          "check_id": "unit-tests",
+          "command": "python -m unittest discover -s tools -p test_*.py -v",
+          "exit_code": 0,
+          "observed": "Ran 49 tests in 0.003s — OK（49 项全部通过，含 test_check_plan_anchor_acceptance 与 test_review_gate 新旧用例）"
+        }
+      ]
+    },
+    {
+      "id": "product_metrics",
+      "status": "not_applicable",
+      "evidence": "task.acceptance 写明 product_metrics_required=false，理由：当前为治理工具任务，未进入试点/发布验证，且 BLK-SAMPLE-1、BLK-TAX-ADVISOR-1 仍为 open；与 PLAN_ANCHOR.toml 中 acceptance 声明及 blockers 状态一致。",
+      "dataset": "",
+      "baseline": "",
+      "measurements": []
+    }
+  ],
+  "blocking_findings": [],
+  "non_blocking_findings": [
+    {
+      "file": "计划锚/EVIDENCE/AI-GUARD-2-PR10-premerge.md",
+      "detail": "证据自述称 acceptance 的 task_checks 包含「锚检查单测、审核门禁单测、计划锚检查」三项，但实际 PLAN_ANCHOR.toml 只声明单项 unit-tests（python -m unittest discover -s tools -p test_*.py -v）。不影响门禁与验收结论，属文字表述不准确；建议后续补录时更正。"
+    },
+    {
+      "file": ".github/workflows/plan-anchor.yml",
+      "detail": "本次未包含在 CI 中追加 governance 单元测试步骤；当前由本地 49 项测试与 CI plan-anchor 校验覆盖，且 PR 中已说明权限限制为已知限制，不阻断本任务。"
+    }
+  ],
+  "not_reviewed": [
+    "未执行任何 GitHub 写操作或 hereviewer 批准（按角色只读），未验证 review_gate.py 的 approve/merge 子命令对真实 PR 的在线行为，仅通过离线单元测试与代码阅读核验。",
+    "未读取 D:\\caishui-pilot 与 scratch/（按规则禁止），因此未核对合并前在本机 scratch 临时生成的 brief/prompt 文件。",
+    "未重跑 CI 本身，仅采用 brief 中的 plan-anchor SUCCESS 结论并本地复跑对应锚检查命令。",
+    "未审查 PR #10 之前的历次提交（PR #8 等）及其残留证据文件之外的业务内容。"
+  ]
+}
+```
