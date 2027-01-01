@@ -1,2 +1,2 @@
-# 仓库所有路径由 NJ-GW 负责最终审阅；Agent 账号只能提交 PR，不能自批。
-* @NJ-GW
+# 仓库所有路径由 NJ-GW 与独立审核账号 hereviewer 共同负责最终审阅；Agent 账号只能提交 PR，不能自批。
+* @NJ-GW @hereviewer
