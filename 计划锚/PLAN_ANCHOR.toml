@@ -16,8 +16,8 @@ note = "设计底稿在 D-7 通过前只是草稿；page/字段/动作只能引�
 
 [current_task]
 # 新的对话或 AI 会话从这里认领唯一任务；未列出的目录不得改动。
-id = "AI-GUARD-2"
-title = "独立第三审核、任务级实机验收与业务指标门禁（方案 A）"
+id = "AI-GUARD-3"
+title = "加固审核门禁：受信变更、治理路径人工门与门禁独立重跑"
 kind = "governance"
 allowed_paths = [
   "计划锚/**",
@@ -27,10 +27,10 @@ allowed_paths = [
 ]
 deliverables = []
 done_when = [
-  "按 ADR-0005/0006 落文：第三审核 Agent 只读业务资产、任务锚与 PR diff 并独立验证，输出绑定 PR/head/task 的结构化结论；主 AI 只见结论，不代替它判断",
-  "提供可复核的派发提示词、报告校验与合并前置校验工具；brief 携带任务级验收契约与产品级指标来源，review_gate.py 强制校验 task_acceptance/product_metrics 的字段与适用范围；工具不保存 hereviewer 令牌；verdict=needs_changes 或核验缺项时不得进入正式批准",
-  "在新治理 PR 上实测一次完整流程：PR 提交后，先把当前 head 可得的实测证据（命令输出、测试结果、第三审核报告等）写入 计划锚/EVIDENCE/ 并提交到本 PR；含证据的 head 经新一轮 Orca 第三审核 Agent 审核通过、hereviewer 在当前 head 正式批准后，主 AI 才合并；最终第三审核通过报告、hereviewer 批准链接与合并记录在合并后通过证据 PR 补录留档（证据 PR 同样走完整流程）",
-  "三层验收契约可验证且强约束：任务锚声明任务级检查与产品级指标适用性，review_gate.py 与离线回归测试覆盖缺项、非零退出、未声明指标、open blocker 等拒绝场景",
+  "按 ADR-0007 落文并实测最低加固：base→head 锚与证据不得被削弱；治理路径只归人类维护者 NJ-GW，普通路径只归 hereviewer；任何 bot/hereviewer 都不能替代人类批准治理路径",
+  "review_gate.py 在正式批准/合并前独立重跑 task_checks 并保存输出摘要与退出码；校验既有证据只追加、治理路径必须有人类当前 head 的正式 APPROVED、GitHub 分支保护配置不得漂移；缺项或绕过即拒绝",
+  "提示词与文档声明信任边界与提示注入风险，要求第三审核核实原始指标数据来源；CI 除锚校验外运行离线单元测试，回归测试覆盖新旧通过/拒绝场景（含治理人工门、保护漂移、证据改写、门禁重跑失败）",
+  "在本次治理 PR 上实测完整流程：锚变更与实现分开提交，PR 在当前 head 上通过 plan-anchor CI、新的 Orca 第三审核 Agent 审核、hereviewer 正式批准并按需由 NJ-GW 人类批准治理路径后合并；无法完成远端保护配置或人类批准时保持 ready_for_review，不得假称完成",
   "不改变设计/S1 内容、不改变 D-1～D-7/W-1～W-4 状态、不改变 DELIVERABLES.csv 的交付物状态；完成后由用户决定下一任务",
 ]
 

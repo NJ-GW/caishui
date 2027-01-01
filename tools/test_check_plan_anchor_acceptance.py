@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 TOOLS_DIR = Path(__file__).resolve().parent
 if str(TOOLS_DIR) not in sys.path:
@@ -152,6 +154,106 @@ class ValidateAcceptanceTests(unittest.TestCase):
         )
         errors = cpa.validate_acceptance(make_task(acceptance=acceptance), [])
         self.assertTrue(any("product_metrics_not_applicable_reason" in e for e in errors), errors)
+
+
+class AnchorTransitionTests(unittest.TestCase):
+    def make_anchor(self, **task_overrides):
+        task = {
+            "id": "T-1",
+            "allowed_paths": ["tools/**", "计划锚/**"],
+            "done_when": ["a", "b"],
+            "acceptance": make_acceptance(),
+        }
+        task.update(task_overrides)
+        return {
+            "current_task": task,
+            "gates": {"x": 1},
+            "forbidden": {"y": 1},
+            "authority": {"z": 1},
+            "blockers": [{"id": "BLK-1", "status": "open"}],
+        }
+
+    def test_same_task_narrowing_and_unchanged_passes(self):
+        base = self.make_anchor()
+        head = self.make_anchor(allowed_paths=["tools/**", "计划锚/**"])
+        report = cpa.CheckReport()
+        cpa.check_anchor_transition(base, head, report)
+        self.assertEqual(report.errors, [])
+
+    def test_same_task_path_expansion_rejected(self):
+        for pattern in ("设计/S1/**", "README.md", "tools2/**"):
+            head = self.make_anchor(allowed_paths=["tools/**", "计划锚/**", pattern])
+            report = cpa.CheckReport()
+            cpa.check_anchor_transition(self.make_anchor(), head, report)
+            self.assertTrue(any("不得放宽 allowed_paths" in e for e in report.errors), (pattern, report.errors))
+
+    def test_same_task_removing_done_when_or_acceptance_rejected(self):
+        head = self.make_anchor(done_when=["a"])
+        report = cpa.CheckReport()
+        cpa.check_anchor_transition(self.make_anchor(), head, report)
+        self.assertTrue(any("done_when" in e for e in report.errors), report.errors)
+        head = self.make_anchor(acceptance=make_acceptance(task_checks=[]))
+        report = cpa.CheckReport()
+        cpa.check_anchor_transition(self.make_anchor(), head, report)
+        self.assertTrue(any("acceptance" in e for e in report.errors), report.errors)
+
+    def test_same_task_closing_open_blocker_rejected(self):
+        base = self.make_anchor()
+        head = self.make_anchor()
+        head["blockers"] = [{"id": "BLK-1", "status": "resolved"}]
+        report = cpa.CheckReport()
+        cpa.check_anchor_transition(base, head, report)
+        self.assertTrue(any("BLK-1" in e for e in report.errors), report.errors)
+
+    def test_task_switch_is_warning_not_silent_pass(self):
+        base = self.make_anchor()
+        head = self.make_anchor(id="T-2", allowed_paths=["tools/**", "设计/**"])
+        report = cpa.CheckReport()
+        cpa.check_anchor_transition(base, head, report)
+        self.assertEqual(report.errors, [])
+        self.assertTrue(any("切换" in w for w in report.warnings), report.warnings)
+
+
+class EvidenceAppendOnlyTests(unittest.TestCase):
+    def make_git_result(self, stdout=b"", returncode=0):
+        return cpa.subprocess.CompletedProcess(args=["git"], returncode=returncode, stdout=stdout, stderr=b"")
+
+    def test_append_only_and_new_file_allowed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            old = root / "计划锚" / "EVIDENCE" / "old.md"
+            old.parent.mkdir(parents=True)
+            old.write_bytes(b"first\n")
+            statuses = b"M\x00\xe8\xae\xa1\xe5\x88\x92\xe9\x94\x9a/EVIDENCE/old.md\x00A\x00\xe8\xae\xa1\xe5\x88\x92\xe9\x94\x9a/EVIDENCE/new.md\x00"
+            def fake_git(args):
+                if args[0] == "show" and args[-1] == "BASE:计划锚/EVIDENCE/old.md":
+                    return self.make_git_result(b"first\n")
+                if args[0] == "diff":
+                    return self.make_git_result(statuses)
+                raise AssertionError(args)
+            with mock.patch.object(cpa, "ROOT", root), mock.patch.object(cpa, "git_output", side_effect=fake_git):
+                report = cpa.CheckReport()
+                cpa.check_evidence_append_only("BASE", report)
+                self.assertEqual(report.errors, [])
+
+    def test_rewrite_and_delete_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            old = root / "计划锚" / "EVIDENCE" / "old.md"
+            old.parent.mkdir(parents=True)
+            old.write_bytes(b"changed\n")
+            statuses = b"M\x00\xe8\xae\xa1\xe5\x88\x92\xe9\x94\x9a/EVIDENCE/old.md\x00D\x00\xe8\xae\xa1\xe5\x88\x92\xe9\x94\x9a/EVIDENCE/gone.md\x00"
+            def fake_git(args):
+                if args[0] == "show":
+                    return self.make_git_result(b"first\n")
+                if args[0] == "diff":
+                    return self.make_git_result(statuses)
+                raise AssertionError(args)
+            with mock.patch.object(cpa, "ROOT", root), mock.patch.object(cpa, "git_output", side_effect=fake_git):
+                report = cpa.CheckReport()
+                cpa.check_evidence_append_only("BASE", report)
+                self.assertTrue(any("只允许追加" in e for e in report.errors), report.errors)
+                self.assertTrue(any("禁止 D 操作" in e for e in report.errors), report.errors)
 
 
 if __name__ == "__main__":

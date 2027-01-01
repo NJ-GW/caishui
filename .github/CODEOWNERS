@@ -1,2 +1,12 @@
-# 仓库所有路径由 NJ-GW 与独立审核账号 hereviewer 共同负责最终审阅；Agent 账号只能提交 PR，不能自批。
-* @NJ-GW @hereviewer
+# 默认：仅独立审核账号 hereviewer 作为 Code Owner，普通 PR 必须由其在当前 head 正式批准。
+* @hereviewer
+
+# 治理路径只归人类维护者 NJ-GW：修改门禁、规则、锚、测试或治理文档的 PR，
+# 必须由 NJ-GW 在当前 head 正式批准；bot 与 hereviewer 的批准不能替代。
+/.github/ @NJ-GW
+/AGENTS.md @NJ-GW
+/计划锚/*.md @NJ-GW
+/计划锚/*.toml @NJ-GW
+/计划锚/*.csv @NJ-GW
+/计划锚/EVIDENCE/README.md @NJ-GW
+/tools/*.py @NJ-GW

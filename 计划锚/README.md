@@ -46,6 +46,7 @@
    - 范围之外的改动会被 hook 拒绝；不要用 `--no-verify` 绕过。
 9. `passed` 交付物必须匹配工作区外人工批准记录 `D:\caishui-approval\approvals.json` 的 `approver`、`approved_at` 与产物/证据 SHA-256；详见 `计划锚/人工批准记录说明.md`。CI 显式跳过外部记录，仅由后续公开仓库远端人工审阅兜底。
 10. `current_task.acceptance` 必须声明三层验收契约：`task_acceptance_required` 为 true 时必须列出可执行 `task_checks`（id/command/expected）；`product_metrics_required` 为 true 时必须列出 `metrics`（id/name/source/method/target）且不得有 open blocker；为 false 的项必须写明不适用理由。校验器会检查这些字段及互斥规则。
+11. 治理路径（`.github/**`、`AGENTS.md`、`计划锚/*.md`、`计划锚/*.toml`、`计划锚/*.csv`、`计划锚/EVIDENCE/README.md`、`tools/*.py`）在 `.github/CODEOWNERS` 中只归 `@NJ-GW`，其 PR 必须由 `@NJ-GW` 在当前 head 正式批准；其余路径归 `@hereviewer`。同一任务的 PR 禁止削弱验收/门禁、扩大允许路径或改写既有证据；`tools/review_gate.py` 会独立重跑 `task_checks` 并检查远端分支保护，详见 ADR-0007。
 
 ## 三层验收契约（ADR-0006）
 
@@ -54,10 +55,17 @@
 - **L3 产品级业务指标**：仅试点/发布验证任务启用；`metrics` 写明数据来源、方法、目标，第三审核 Agent 独立验证并记录数据集、基线与实测值。存在 open blocker 或缺样本/基线时不得启用或标记通过。
 - 当前治理任务未进入试点/发布验证，因此 `product_metrics_required = false` 并写明理由；任务级验收为运行全部离线单元测试。
 
+## 审核门禁加固（ADR-0007）
+
+- **治理路径人类门**：`.github/CODEOWNERS` 将治理路径只指派给 `@NJ-GW`；`review_gate.py` 在 `approve` 与 `merge` 前检查 `@NJ-GW` 是否在当前 head 正式 `APPROVED`，并拒绝任何仍有效的 `CHANGES_REQUESTED`。bot 与 `@hereviewer` 的批准不能替代人类批准。
+- **受信变更**：同一任务在 PR 中不能修改 `done_when`/`acceptance`、`gates`/`forbidden`/`authority`，不能扩大 `allowed_paths`、不能移除 base 中 open blocker；`计划锚/EVIDENCE/` 既有文件只允许纯追加。跨任务切换仍需用户确认并单独审阅锚。
+- **独立重跑与保护漂移**：`review_gate.py` 用干净临时 worktree 重跑当前 head 的 `task_checks` 并记录退出码与结果哈希；同时读取远端 main 分支保护，要求 strict、`plan-anchor`、管理员同样受保护、至少 1 个批准、Code Owner 审阅、新提交需重新批准、禁止强推/删除。读取失败或任一漂移都拒绝。
+- **已知残余风险（用户 m08659 决定豁免 P0-1）**：`hereviewer` 令牌卷和 NJ-GW 管理员凭据仍可能被主 AI 所在宿主访问；本轮不追加 OS 级隔离，不宣称两把钥匙已系统层分离。治理路径的人类批准必须由用户在 GitHub 上亲自完成。
+
 ## 当前状态（2027-01-02）
 
-- 阶段：设计冻结；当前任务 `AI-GUARD-2`（独立第三审核、任务级实机验收与业务指标门禁，方案 A），允许路径为 `计划锚/**`、`tools/**`、`.github/**`、`AGENTS.md`。
-- 当前任务的 `acceptance` 已声明 L2 任务级检查为全部离线单元测试；L3 产品级指标不适用（未进入试点/发布验证且外部 blockers 仍为 open）。
+- 阶段：设计冻结；当前任务 `AI-GUARD-3`（加固审核门禁：受信变更、治理路径人工门与门禁独立重跑），允许路径为 `计划锚/**`、`tools/**`、`.github/**`、`AGENTS.md`。
+- 当前任务的 `acceptance` 已声明 L2 任务级检查为全部离线单元测试；L3 产品级指标不适用（未进入试点/发布验证且外部 blockers 仍为 open）。治理路径 PR 除 hereviewer 外还需要 `@NJ-GW` 人类在当前 head 正式批准；既有证据只允许追加。
 - D-1、D-2 仍为 `draft`；D-3～D-7、W-1～W-4 仍为 `not_started`；本任务不改设计内容与交付物状态。
 - 旧桌面原型、测试脚本、截图与调试产物已删除；`prototype/S1/index.html` 是更早的旧草稿，仅留档，不是契约。
 - 外部 blocker：样本 1 未到；税务师确认未完成。详见 `PLAN_ANCHOR.toml` 的 `[[blockers]]`。

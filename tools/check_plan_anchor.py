@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ANCHOR_REL = "计划锚/PLAN_ANCHOR.toml"
 DELIVERABLES_REL = "计划锚/DELIVERABLES.csv"
 TRACE_REL = "计划锚/TRACEABILITY.csv"
+EVIDENCE_REL = "计划锚/EVIDENCE"
 
 DELIVERABLES_FIELDS = [
     "id", "kind", "title", "plan_ref", "artifact", "status",
@@ -103,6 +104,21 @@ def path_allowed(path: str, patterns: list[str]) -> bool:
                 return True
         elif fnmatch.fnmatchcase(path, pattern):
             return True
+    return False
+
+
+def pattern_covers(base_pattern: str, head_pattern: str) -> bool:
+    """保守判断 head_pattern 是否完全落在 base_pattern 内（用于防 allowed_paths 扩张）。"""
+    base = str(base_pattern).replace("\\", "/")
+    head = str(head_pattern).replace("\\", "/")
+    if base == head:
+        return True
+    if base.endswith("/**"):
+        prefix = base[:-3].rstrip("/")
+        if head == prefix or head.startswith(prefix + "/"):
+            return True
+    if not any(char in head for char in "*?["):
+        return path_allowed(head, [base])
     return False
 
 
@@ -905,6 +921,136 @@ def check_diff_scope(diff_base: str, report: CheckReport) -> None:
                 f"服务端范围检查失败：{normalized} 越出 base 提交当前任务 {task_id} 的 allowed_paths"
                 f"（允许：{', '.join(map(str, allowed))}）"
             )
+
+    try:
+        head_anchor = tomllib.loads((ROOT / ANCHOR_REL).read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError, UnicodeError) as exc:
+        report.error(f"HEAD 中的 {ANCHOR_REL} 无法解析：{exc}")
+    else:
+        check_anchor_transition(base_anchor, head_anchor, report)
+    check_evidence_append_only(base_commit, report)
+
+
+def check_anchor_transition(
+    base_anchor: dict[str, Any],
+    head_anchor: dict[str, Any],
+    report: CheckReport,
+) -> None:
+    """base→head 反削弱：同一任务不得放宽路径、删除完成条件或弱化门禁。
+
+    跨任务切换本身是合法流程，但必须由人类评审锚变更；这里发出 warning 提醒，
+    不把“切换任务”误当成“意图已获批准”。
+    """
+    base_task = base_anchor.get("current_task", {})
+    head_task = head_anchor.get("current_task", {})
+    if not isinstance(base_task, dict) or not isinstance(head_task, dict):
+        report.error("base/head current_task 结构错误")
+        return
+    base_id = str(base_task.get("id", "")).strip()
+    head_id = str(head_task.get("id", "")).strip()
+    if base_id != head_id:
+        report.warn(
+            f"任务锚从 {base_id or '?'} 切换为 {head_id or '?'}："
+            "任务切换与范围变化必须由人类按锚变更协议评审，CI 不视为已批准"
+        )
+        return
+
+    for key, label in (
+        ("done_when", "完成条件 done_when"),
+        ("acceptance", "三层验收契约 acceptance"),
+    ):
+        if base_task.get(key) != head_task.get(key):
+            report.error(
+                f"同一任务 {base_id} 不得在 PR 中修改{label}；如需变更请切换任务并走人工锚变更"
+            )
+
+    for key, label in (
+        ("gates", "门禁配置 gates"),
+        ("forbidden", "禁止项 forbidden"),
+        ("authority", "唯一权威 authority"),
+    ):
+        if base_anchor.get(key) != head_anchor.get(key):
+            report.error(
+                f"同一任务 {base_id} 不得在 PR 中修改{label}；如需变更请切换任务并走人工锚变更"
+            )
+
+    base_patterns = base_task.get("allowed_paths", [])
+    head_patterns = head_task.get("allowed_paths", [])
+    if not isinstance(base_patterns, list) or not isinstance(head_patterns, list):
+        report.error("current_task.allowed_paths 必须是列表")
+    else:
+        for pattern in head_patterns:
+            if not isinstance(pattern, str) or not any(
+                pattern_covers(base_pattern, pattern) for base_pattern in base_patterns
+            ):
+                report.error(
+                    f"同一任务 {base_id} 不得放宽 allowed_paths：新增/扩大模式 {pattern!r}"
+                    " 未被 base 的 allowed_paths 覆盖"
+                )
+
+    base_blockers = base_anchor.get("blockers", [])
+    head_blockers = head_anchor.get("blockers", [])
+    if isinstance(base_blockers, list) and isinstance(head_blockers, list):
+        head_by_id = {
+            str(item.get("id", "")).strip(): item
+            for item in head_blockers
+            if isinstance(item, dict)
+        }
+        for blocker in base_blockers:
+            if not isinstance(blocker, dict) or blocker.get("status") != "open":
+                continue
+            blocker_id = str(blocker.get("id", "")).strip()
+            head_blocker = head_by_id.get(blocker_id)
+            if head_blocker is None or head_blocker.get("status") != "open":
+                report.error(
+                    f"同一任务 {base_id} 不得移除或关闭 base 中 open 的 blocker：{blocker_id}"
+                )
+
+
+def check_evidence_append_only(base_commit: str, report: CheckReport) -> None:
+    """既有证据文件只允许追加，禁止删除、改写或重命名。"""
+    changed = git_output(
+        [
+            "diff",
+            "--name-status",
+            "--no-renames",
+            "-z",
+            f"{base_commit}...HEAD",
+            "--",
+            EVIDENCE_REL,
+        ]
+    )
+    if changed.returncode != 0:
+        message = changed.stderr.decode("utf-8", errors="replace").strip()
+        report.error(f"无法读取证据文件变更：{message}")
+        return
+    parts = [
+        part
+        for part in changed.stdout.decode("utf-8", errors="replace").split("\0")
+        if part
+    ]
+    for index in range(0, len(parts) - 1, 2):
+        status = parts[index]
+        rel = parts[index + 1].replace("\\", "/")
+        if not rel.startswith(EVIDENCE_REL + "/"):
+            continue
+        if status.startswith("A"):
+            continue
+        if status.startswith("M"):
+            base_raw = git_output(["show", f"{base_commit}:{rel}"])
+            if base_raw.returncode != 0:
+                report.error(f"无法读取 base 中的既有证据：{rel}")
+                continue
+            head_path = ROOT / rel
+            if not head_path.is_file():
+                report.error(f"既有证据被删除或不是普通文件：{rel}")
+                continue
+            if not head_path.read_bytes().startswith(base_raw.stdout):
+                report.error(
+                    f"既有证据只允许追加，禁止改写已有内容：{rel}"
+                )
+            continue
+        report.error(f"既有证据只允许新增或追加，禁止 {status} 操作：{rel}")
 
 
 def run_checks(

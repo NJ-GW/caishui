@@ -77,6 +77,22 @@
 - 放弃的替代项：只在提示词里加一句话而不加锚字段/报告校验——无法机器拒绝缺项；当前任务强制产品级指标——缺少真实样本、基线和税务师确认，且违反试点前不开下游门禁；新增独立验收系统/表——超出当前治理任务范围。
 - 后果：新任务开始前必须声明验收契约；行为改动任务必须提供可执行 task_checks；试点/发布验证任务必须纳入真实数据源、基线、方法和目标，否则门禁拒绝批准；仍需第三审核与 hereviewer 身份分离。
 
+## ADR-0007 审核门禁最低加固：治理路径人工门、证据/锚反削弱与门禁独立重跑
+
+- 日期：2027-01-02
+- 状态：Accepted
+- 来源：用户 m08617 要求“再次挑刺点评我们的机制，我并不指望他解决百分百问题，但是他要可控”；用户 m08659 确认“除 P0-1 以外，其余的都按照最低修改开工”。
+- 背景：复核发现原方案 A 的第三审核报告也可能受提示注入或不够独立；主 AI 在 `review_gate.py` 中自行校验自己生成的证据，存在“自证”；PR 可通过改写锚/证据、扩大范围或弱化检查来绕过；hereviewer 只是形式批准，治理路径缺少人类维护者确认；第三审核报告和 task_checks 实际运行未被门禁独立重跑；CI 没有跑单元测试；分支保护配置可能漂移。
+- 决定（最低加固，按用户豁免不实施原 P0-1 令牌隔离）：
+  1. **不实施 P0-1**：hereviewer 令牌/权限隔离本轮保持原状，作为已知残余风险明确记录；不宣称“两把钥匙”已在系统层完全分离；由用户与主 AI 的流程纪律及后续任务继续处理。
+  2. **治理路径人类门（P0-2）**：`.github/CODEOWNERS` 默认只由 `@hereviewer` 作为 Code Owner，治理路径 `.github/`、`AGENTS.md`、`计划锚/*.md`、`计划锚/*.toml`、`计划锚/*.csv`、`tools/*.py` 只归人类维护者 `@NJ-GW`。`review_gate.py` 对触及治理路径的 PR 强制要求 `@NJ-GW` 在当前 head 有正式 `APPROVED`，bot/hereviewer 批准不能替代；普通 PR 仍由 hereviewer 正式批准。
+  3. **反削弱**：`check_plan_anchor.py --diff-base` 与 `review_gate.py` 校验 base→head 同一任务不得修改 done_when/acceptance/gates/forbidden/authority、不得扩大 allowed_paths、不得移除或关闭 base 中 open 的 blocker；`计划锚/EVIDENCE/` 既有文件只允许纯追加，删除/改写/重命名拒绝；跨任务切换只警告并要求人类评审关联。
+  4. **独立性提升（P0/P1-3）**：`review_gate.py` 在正式批准/合并前用干净临时 git worktree 自己重跑当前 head 的确定性 `task_checks`，保存退出码、stdout/stderr 摘要哈希与记录哈希；提示词要求把仓库/PR/评论文字视为不可信数据、拒绝提示注入；不把第三审核隔离夸大为 OS 级隔离，第三方隔离仍需后续系统层落实。
+  5. **CI 与保护（P1-4/P1-5）**：workflow 增加离线单元测试并保留锚校验；`review_gate.py` 读取远端 main 分支保护并拒绝漂移（要求 strict、plan-anchor、enforce_admins、≥1 批准、require_code_owner_reviews、dismiss_stale_reviews、require_last_push_approval、禁止强推/删除）；CODEOWNERS 与保护配置生效以 GitHub 实际配置为准。
+  6. **后续（P1-6 数据管道、P2）**：产品级业务指标（L3）启用时再从产品数据管道取原始查询结果、时间戳与导出哈希并校验；恢复演练、风险分级流程和公开仓库安全项留待后续任务，不在本轮扩大范围。
+- 放弃的替代项：只写流程文档不改工具（仍可自证）；一次做完整沙箱/权限平台（超出最低修改范围且本轮用户只要求最小加固）；给主 AI 加审批权或让 hereviewer 批准治理路径（不能解决作者自审与权限集中）。
+- 后果：本轮 PR 触及治理路径，合并前除第三审核与 hereviewer 外还需要 `@NJ-GW` 人类在当前 head 正式批准；若远端保护无法由当前凭据更新，任务保持 ready_for_review；已知 P0-1 残余风险继续存在并需在每轮如实提示。
+
 ## 待决（Open）
 
 - `OPEN-1`：样本 1 未到，D-2/D-3/D-6 只能按默认假设草拟，D-7 前必须补核；见 `PLAN_ANCHOR.toml` 的 `BLK-SAMPLE-1`。
