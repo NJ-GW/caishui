@@ -31,6 +31,7 @@
 4. 运行 `python tools/check_plan_anchor.py`，再提交；pre-commit 会再次执行 `--staged` 检查。
 5. 在 DSH Timeline 记录进度和证据；等待用户评审门禁，不自行开始下游。
 6. 除用户明确豁免（须在 PR 与证据中记明）外，所有合入 `main` 的新 PR 必须执行 ADR-0005 的方案 A：Orca 独立工作树第三审核 Agent 先独立审核 → hereviewer 在当前 head 上提交 GitHub 正式批准 → 主 AI 在门禁全部满足后合并。不得绕过 `tools/review_gate.py` 的校验，不得使用 `--admin`、强制推送或删除分支保护；流程见 `计划锚/第三审核Agent与合并流程.md`。
+7. 每个新任务还必须在 `current_task.acceptance` 声明三层验收契约（ADR-0006）：行为改动须启用任务级验收并列出可执行 `task_checks`；只有试点/发布验证任务才可启用产品级 `metrics`，且存在 open blocker 时必须为 false 并写明理由；不适用项必须写明原因。第三审核报告 schema_version=2 必须包含 `task_acceptance`、`product_metrics` 检查，`tools/review_gate.py` 会按锚强制校验，缺项或不符合适用范围时不得进入正式批准。
 
 ## 4. 门禁顺序
 

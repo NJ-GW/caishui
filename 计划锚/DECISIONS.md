@@ -63,6 +63,20 @@
 - 放弃的替代项：方案 B（去掉必须批准，主 AI 直接合并）能少一步，但丢失非作者服务端约束；让第三审核 Agent 直接持有 `hereviewer` 令牌会混淆“业务判断”与“GitHub 批准身份”。
 - 后果：每次 PR 多一轮独立审核；审核意见与 GitHub 正式批准分离，主 AI 不能自己把结论改成通过；本机仍需按 `人工批准记录说明.md` 单独处理 `DELIVERABLES.csv` 的 `passed`。
 
+## ADR-0006 三层验收：确定性硬门禁、任务级 AI 实机验收、产品级业务指标
+
+- 日期：2027-01-02
+- 状态：Accepted
+- 来源：用户 m08215 先要求“充分调研反思后告诉我”如何规划，随后确认“审核下你的建议方案，如果ok，就按照你的建议来开工”；延续 ADR-0005 的独立第三审核机制。
+- 背景：第三审核的硬门禁原来只强制 `scope_boundary`、`plan_anchor_validation`、`business_alignment` 三项，`tests` 允许 `not_applicable`；提示词和报告没有“任务级是否实际运行过”和“产品级业务指标是否验证过”的结构化字段。只在提示词里写一句“请判断是否达到业务指标”不能防止漏项或空泛自述；真实业务指标也不能由 AI 靠口头判断。
+- 决定：
+  1. 验收分三层：L1 确定性硬门禁（校验脚本、CI、单元测试等可重复命令）；L2 任务级 AI 实机验收（第三审核 Agent 按任务锚实际运行任务检查并记录退出码与观察结果）；L3 产品级业务指标（仅试点/发布验证任务启用，必须有可复核来源、基线、方法、目标与实测）。
+  2. `current_task.acceptance`（schema_version=1）成为任务锚必填契约：`task_acceptance_required` 为 true 时必须列非空 `task_checks`（id/command/expected）；为 false 时必须为空且写明 `task_acceptance_not_applicable_reason`。`product_metrics_required` 为 true 时必须列非空 `metrics`（id/name/source/method/target），且存在 open blocker 时禁止启用；为 false 时 metrics 必须为空且写明 `product_metrics_not_applicable_reason`。
+  3. `tools/review_gate.py` 的 brief 必须携带当前任务的 acceptance；提示词要求：task_acceptance_required=true 时逐条实际运行 task_checks 并把 runs（check_id/command/exit_code/observed）写入 `task_acceptance` 检查；product_metrics_required=true 时从指标来源独立验证并写 dataset/baseline/measurements（metric_id/value/method/source_ref/evidence）。报告 schema_version 升为 2，checks 增 `task_acceptance`、`product_metrics` 两项并由门禁强制校验：required 时只能 pass 且字段/命令/指标齐全，false 时只能 not_applicable；`tests` 仍可在无适用测试时 not_applicable，但不得替代任务级验收。缺样本、缺基线、open blocker、未能运行命令或非零退出均不得写成 pass。
+  4. 当前 AI-GUARD-2 为治理工具任务，未进入试点/发布验证且 BLK-SAMPLE-1、BLK-TAX-ADVISOR-1 仍为 open，因此明确 `product_metrics_required=false` 并写明理由；任务级验收为运行全部 `tools/` 离线单元测试。
+- 放弃的替代项：只在提示词里加一句话而不加锚字段/报告校验——无法机器拒绝缺项；当前任务强制产品级指标——缺少真实样本、基线和税务师确认，且违反试点前不开下游门禁；新增独立验收系统/表——超出当前治理任务范围。
+- 后果：新任务开始前必须声明验收契约；行为改动任务必须提供可执行 task_checks；试点/发布验证任务必须纳入真实数据源、基线、方法和目标，否则门禁拒绝批准；仍需第三审核与 hereviewer 身份分离。
+
 ## 待决（Open）
 
 - `OPEN-1`：样本 1 未到，D-2/D-3/D-6 只能按默认假设草拟，D-7 前必须补核；见 `PLAN_ANCHOR.toml` 的 `BLK-SAMPLE-1`。

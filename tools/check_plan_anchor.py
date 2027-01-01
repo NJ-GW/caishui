@@ -54,6 +54,7 @@ APPROVAL_DIR_ENV = "CAISHUI_APPROVAL_DIR"
 APPROVAL_LEDGER_NAME = "approvals.json"
 VALID_APPROVAL_STATUSES = {"passed", "revoked"}
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+ACCEPTANCE_SCHEMA_VERSION = 1
 BANNED_MANIFEST_NAMES = {
     "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock",
 }
@@ -210,6 +211,105 @@ def load_anchor(report: CheckReport) -> dict[str, Any] | None:
     return anchor
 
 
+def _nonempty_str(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def validate_acceptance(task: dict[str, Any], blockers: list[Any]) -> list[str]:
+    """校验三层验收契约（ADR-0006），返回错误信息列表。"""
+    errors: list[str] = []
+    acceptance = task.get("acceptance")
+    if not isinstance(acceptance, dict):
+        return ["current_task.acceptance 未配置（需要 schema_version=1 的三层验收契约）"]
+    schema_version = acceptance.get("schema_version")
+    if type(schema_version) is not int or schema_version != ACCEPTANCE_SCHEMA_VERSION:
+        errors.append(f"current_task.acceptance.schema_version 必须为 {ACCEPTANCE_SCHEMA_VERSION}")
+
+    task_required = acceptance.get("task_acceptance_required")
+    product_required = acceptance.get("product_metrics_required")
+    if type(task_required) is not bool:
+        errors.append("current_task.acceptance.task_acceptance_required 必须是布尔值")
+        task_required = None
+    if type(product_required) is not bool:
+        errors.append("current_task.acceptance.product_metrics_required 必须是布尔值")
+        product_required = None
+
+    task_checks = acceptance.get("task_checks")
+    if not isinstance(task_checks, list):
+        errors.append("current_task.acceptance.task_checks 必须是数组")
+        task_checks = []
+    if task_required is True and not task_checks:
+        errors.append("task_acceptance_required=true 时 task_checks 不能为空")
+    if task_required is False:
+        if task_checks:
+            errors.append("task_acceptance_required=false 时 task_checks 必须为空")
+        if not _nonempty_str(acceptance.get("task_acceptance_not_applicable_reason")):
+            errors.append(
+                "task_acceptance_required=false 时 task_acceptance_not_applicable_reason 必须是非空字符串"
+            )
+    seen_checks: set[str] = set()
+    for index, item in enumerate(task_checks, start=1):
+        prefix = f"current_task.acceptance.task_checks[{index}]"
+        if not isinstance(item, dict):
+            errors.append(f"{prefix} 必须是对象")
+            continue
+        check_id = item.get("id")
+        if not _nonempty_str(check_id):
+            errors.append(f"{prefix}.id 必须是非空字符串")
+        else:
+            normalized = check_id.strip()
+            if normalized in seen_checks:
+                errors.append(f"{prefix}.id 重复：{normalized}")
+            seen_checks.add(normalized)
+        for key in ("command", "expected"):
+            if not _nonempty_str(item.get(key)):
+                errors.append(f"{prefix}.{key} 必须是非空字符串")
+
+    metrics = acceptance.get("metrics", [])
+    if not isinstance(metrics, list):
+        errors.append("current_task.acceptance.metrics 必须是数组")
+        metrics = []
+    seen_metrics: set[str] = set()
+    for index, item in enumerate(metrics, start=1):
+        prefix = f"current_task.acceptance.metrics[{index}]"
+        if not isinstance(item, dict):
+            errors.append(f"{prefix} 必须是对象")
+            continue
+        metric_id = item.get("id")
+        if not _nonempty_str(metric_id):
+            errors.append(f"{prefix}.id 必须是非空字符串")
+        else:
+            normalized = metric_id.strip()
+            if normalized in seen_metrics:
+                errors.append(f"{prefix}.id 重复：{normalized}")
+            seen_metrics.add(normalized)
+        for key in ("name", "source", "method", "target"):
+            if not _nonempty_str(item.get(key)):
+                errors.append(f"{prefix}.{key} 必须是非空字符串")
+
+    if product_required is True:
+        if not metrics:
+            errors.append("product_metrics_required=true 时 metrics 不能为空")
+        open_blockers: list[str] = []
+        if isinstance(blockers, list):
+            for blocker in blockers:
+                if isinstance(blocker, dict) and blocker.get("status") == "open":
+                    open_blockers.append(str(blocker.get("id") or "?").strip())
+        if open_blockers:
+            errors.append(
+                "存在 open blocker（" + ", ".join(open_blockers)
+                + "）时 product_metrics_required 不能为 true"
+            )
+    elif product_required is False:
+        if metrics:
+            errors.append("product_metrics_required=false 时 metrics 必须为空")
+        if not _nonempty_str(acceptance.get("product_metrics_not_applicable_reason")):
+            errors.append(
+                "product_metrics_required=false 时 product_metrics_not_applicable_reason 必须是非空字符串"
+            )
+    return errors
+
+
 def validate_anchor(anchor: dict[str, Any], report: CheckReport) -> None:
     authority = anchor.get("authority", {})
     for key in ("plan", "design_package", "schema", "dictionary", "decision_log"):
@@ -237,6 +337,9 @@ def validate_anchor(anchor: dict[str, Any], report: CheckReport) -> None:
                 report.error(f"current_task.allowed_paths 不允许全开放模式：{pattern}")
             if pattern.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", pattern) or ".." in pattern.split("/"):
                 report.error(f"current_task.allowed_paths 必须是仓库内相对路径：{pattern}")
+    if isinstance(task, dict):
+        for message in validate_acceptance(task, anchor.get("blockers", [])):
+            report.error(message)
 
     gates = anchor.get("gates", {})
     for key in (

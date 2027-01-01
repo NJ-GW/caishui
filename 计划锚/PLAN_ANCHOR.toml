@@ -1,6 +1,6 @@
 schema_version = 1
-anchor_version = "0.2.0"
-updated_at = "2027-01-01"
+anchor_version = "0.3.0"
+updated_at = "2027-01-02"
 phase = "设计冻结"
 status = "active"
 
@@ -17,7 +17,7 @@ note = "设计底稿在 D-7 通过前只是草稿；page/字段/动作只能引�
 [current_task]
 # 新的对话或 AI 会话从这里认领唯一任务；未列出的目录不得改动。
 id = "AI-GUARD-2"
-title = "独立第三审核 Agent 与正式批准、合并分离（方案 A）"
+title = "独立第三审核、任务级实机验收与业务指标门禁（方案 A）"
 kind = "governance"
 allowed_paths = [
   "计划锚/**",
@@ -27,11 +27,24 @@ allowed_paths = [
 ]
 deliverables = []
 done_when = [
-  "按 ADR-0005 落文：第三审核 Agent 只读业务资产、任务锚与 PR diff 并独立验证，输出绑定 PR/head/task 的结构化结论；主 AI 只见结论，不代替它判断",
-  "提供可复核的派发提示词、报告校验与合并前置校验工具；工具不保存 hereviewer 令牌；verdict=needs_changes 或核验缺项时不得进入正式批准",
+  "按 ADR-0005/0006 落文：第三审核 Agent 只读业务资产、任务锚与 PR diff 并独立验证，输出绑定 PR/head/task 的结构化结论；主 AI 只见结论，不代替它判断",
+  "提供可复核的派发提示词、报告校验与合并前置校验工具；brief 携带任务级验收契约与产品级指标来源，review_gate.py 强制校验 task_acceptance/product_metrics 的字段与适用范围；工具不保存 hereviewer 令牌；verdict=needs_changes 或核验缺项时不得进入正式批准",
   "在新治理 PR 上实测一次完整流程：PR 提交后，先把当前 head 可得的实测证据（命令输出、测试结果、第三审核报告等）写入 计划锚/EVIDENCE/ 并提交到本 PR；含证据的 head 经新一轮 Orca 第三审核 Agent 审核通过、hereviewer 在当前 head 正式批准后，主 AI 才合并；最终第三审核通过报告、hereviewer 批准链接与合并记录在合并后通过证据 PR 补录留档（证据 PR 同样走完整流程）",
+  "三层验收契约可验证且强约束：任务锚声明任务级检查与产品级指标适用性，review_gate.py 与离线回归测试覆盖缺项、非零退出、未声明指标、open blocker 等拒绝场景",
   "不改变设计/S1 内容、不改变 D-1～D-7/W-1～W-4 状态、不改变 DELIVERABLES.csv 的交付物状态；完成后由用户决定下一任务",
 ]
+
+[current_task.acceptance]
+# 三层验收契约（ADR-0006）：L1 确定性工具/CI；L2 任务级 AI 实机验收；L3 产品级业务指标。
+schema_version = 1
+task_acceptance_required = true
+product_metrics_required = false
+product_metrics_not_applicable_reason = "当前为治理工具任务，未进入试点/发布验证，且 BLK-SAMPLE-1、BLK-TAX-ADVISOR-1 仍为 open"
+
+[[current_task.acceptance.task_checks]]
+id = "unit-tests"
+command = "python -m unittest discover -s tools -p test_*.py -v"
+expected = "退出码 0，全部离线回归测试通过"
 
 [gates]
 order = ["D-1", "D-2", "D-3", "D-4", "D-5", "D-6", "D-7"]

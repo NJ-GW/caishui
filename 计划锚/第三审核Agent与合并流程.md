@@ -1,6 +1,6 @@
 # 第三审核 Agent 与合并流程（方案 A）
 
-> 关联：`计划锚/DECISIONS.md` ADR-0005、`AGENTS.md`、`计划锚/人工批准记录说明.md`。  
+> 关联：`计划锚/DECISIONS.md` ADR-0005/0006、`AGENTS.md`、`计划锚/人工批准记录说明.md`。
 > 本文件定义一种工作流程，不改变 D-1～D-7 / W-1～W-4 的交付物状态，也不代替工作区外的人工批准记录。
 
 ## 1. 三类角色，三种权限
@@ -20,6 +20,7 @@
 3. **批准绑定当前提交。** 报告、GitHub 检查和 hereviewer 的 `APPROVE` 都必须绑定当前 PR 的 `head_sha` 与 `base_sha`。审核后再 push 会让旧报告失效；必须创建新审核工作树/新会话重新审核。
 4. **主 AI 合并。** 只有 hereviewer 在当前 head 上有正式 `APPROVED`、`plan-anchor` 成功、第三审核报告仍为 `pass` 时，主 AI 才能用 `gh pr merge --merge --match-head-commit <head_sha>` 合并；禁止 `--admin`、强制推送或删除保护规则。
 5. **不改历史证据；证据先于合并。** `计划锚/EVIDENCE/` 中的旧记录只追加。主 AI 在 PR 提交后、最终第三审核前，先把当前 head 可得的实测证据写入 `计划锚/EVIDENCE/` 并提交到本 PR（命令输出、测试结果、已产生的审核报告、`prepare`/`approve`/`merge` 的 dry-run 结果等）；含证据的 head 经第三审核 Agent 通过、hereviewer 正式批准后主 AI 才合并。最终第三审核通过报告、hereviewer 批准链接与合并提交等只能事后生成的元数据，在合并后通过证据 PR 补录（证据 PR 本身同样走本流程）；不得把合并前应提交的证据推迟到合并后。
+6. **三层验收（ADR-0006）。** 每个任务的 `current_task.acceptance` 必须声明 L2 任务级验收（`task_checks` 或明确不适用理由）和 L3 产品级指标（`metrics` 或明确不适用理由）；L3 仅限试点/发布验证任务，有 open blocker 时不得启用。第三审核报告 schema_version=2 必须同时给出 `task_acceptance` 与 `product_metrics` 检查，`tools/review_gate.py` 按锚校验字段、实跑覆盖与适用范围；不能只在提示词里口头要求。
 
 ## 3. 一次完整流程
 
@@ -68,6 +69,7 @@ python tools/review_gate.py prepare --pr <N>
 - base 提交和 head 提交中的任务锚（路径范围按 base 锚，任务目标按 head 锚）；
 - PR 标题、head/base SHA、改动文件清单、`plan-anchor` CI 结论；
 - 允许路径与 `current_task.done_when`。
+- 当前任务的 `acceptance` 契约：`task_checks`（命令与期望）或 `task_acceptance_not_applicable_reason`，以及 `metrics`（来源、方法、目标）或 `product_metrics_not_applicable_reason`。
 
 它**不把主 AI 的 PR 正文自述、聊天记录或 `计划锚/EVIDENCE/` 放入 brief**。若 `prepare` 提示范围越界或 CI 未成功，先修正，不要启动审核。
 
@@ -102,7 +104,7 @@ $prompt = Get-Content -Raw -Encoding UTF8 "scratch\review-gate\pr-<N>\prompt.md"
 & $orca agent read <orcaSessionId> --json --limit 30
 ```
 
-第三审核提示词要求审核者：先运行 `git rev-parse HEAD`、`git diff --name-status <base>...HEAD`、`python tools/check_plan_anchor.py`、`python tools/check_plan_anchor.py --diff-base <base>` 等只读命令；最后只输出一个带 `schema_version/verdict/head_sha/base_sha/task_id/checks/blocking_findings` 的 ` ```json ` 代码块。它必须把任何 blocker、fail、无法验证、CI 未成功或范围越界写成 `needs_changes`。`brief.json`/`prompt.md` 由主 AI 在主工作树的 `scratch/` 生成并仅在启动时以 prompt 全文传给审核者；审核工作树不含主工作树的 `scratch/`，审核者不得进入主工作树读取 `scratch/`。
+第三审核提示词要求审核者：先运行 `git rev-parse HEAD`、`git diff --name-status <base>...HEAD`、`python tools/check_plan_anchor.py`、`python tools/check_plan_anchor.py --diff-base <base>` 等只读命令；按 `acceptance.task_checks` 实际运行任务检查并记录 exit_code/observed；按 `acceptance.metrics` 独立验证业务指标（若启用）并记录数据集、基线与实测；最后只输出一个 schema_version=2、带 `verdict/head_sha/base_sha/task_id/checks/blocking_findings` 及六项检查的 ` ```json ` 代码块。它必须把任何 blocker、fail、无法运行、缺少指标/基线、open blocker 违规、CI 未成功或范围越界写成 `needs_changes`。`brief.json`/`prompt.md` 由主 AI 在主工作树的 `scratch/` 生成并仅在启动时以 prompt 全文传给审核者；审核工作树不含主工作树的 `scratch/`，审核者不得进入主工作树读取 `scratch/`。
 
 如果 Orca 无法启动（例如配额/鉴权错误）或会话没产生最终 JSON 报告，本次审核**未通过**：不要伪造报告，不要进入批准；稍后重新派发一个全新会话。
 
@@ -116,7 +118,9 @@ python tools/review_gate.py approve --pr <N> --reviewer-session <orcaSessionId>
 `approve` 的硬门禁（任意一项失败即拒绝，无豁免）：
 
 - PR 必须 open、非draft，且作者不是 hereviewer；
-- 第三审核报告必须位于该 Orca 会话**最后一条 assistant 消息**中、为合法 JSON、该消息中只能有一个结构化报告块、`verdict=pass`、所有 checks 只能为 `pass`/`not_applicable`、blocking_findings 为空，必须具备 `scope_boundary`、`plan_anchor_validation`、`business_alignment`、`tests` 四项检查且 `scope_boundary`/`plan_anchor_validation`/`business_alignment` 为 `pass`；若最终消息没有报告、出现多个报告块或审核者后续改判但未重新输出报告，工具必须拒绝；
+- 第三审核报告必须位于该 Orca 会话**最后一条 assistant 消息**中、为合法 JSON、该消息中只能有一个结构化报告块、`verdict=pass`、所有 checks 只能为 `pass`/`not_applicable`、blocking_findings 为空，必须具备 `scope_boundary`、`plan_anchor_validation`、`business_alignment`、`tests`、`task_acceptance`、`product_metrics` 六项检查且 `scope_boundary`/`plan_anchor_validation`/`business_alignment` 为 `pass`；若最终消息没有报告、出现多个报告块或审核者后续改判但未重新输出报告，工具必须拒绝；
+- 任务级验收：`task_acceptance_required=true` 时 `task_acceptance` 必须 `pass` 且 `runs` 覆盖全部 `task_checks.id`（command 与锚一致、exit_code=0、observed 非空）；为 false 时必须 `not_applicable`；
+- 产品级指标：`product_metrics_required=true` 时 `product_metrics` 必须 `pass`，`dataset`/`baseline` 非空且 `measurements` 覆盖全部锚 `metrics.id`（metric_id/value/method/source_ref/evidence 非空）；为 false 时必须 `not_applicable`；存在 open blocker 时锚不得启用产品级指标；
 - 报告的 `pr_number/head_sha/base_sha/task_id` 与当前 PR 和 head 任务锚完全一致；
 - PR 文件不得越出 base 任务 `allowed_paths`；
 - 当前 head 上 `plan-anchor` 必须 `SUCCESS`；

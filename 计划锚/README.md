@@ -45,10 +45,19 @@
    - 没有任何 `HEAD` 的首次基线提交只检查结构与禁止项，不做路径范围检查。
    - 范围之外的改动会被 hook 拒绝；不要用 `--no-verify` 绕过。
 9. `passed` 交付物必须匹配工作区外人工批准记录 `D:\caishui-approval\approvals.json` 的 `approver`、`approved_at` 与产物/证据 SHA-256；详见 `计划锚/人工批准记录说明.md`。CI 显式跳过外部记录，仅由后续公开仓库远端人工审阅兜底。
+10. `current_task.acceptance` 必须声明三层验收契约：`task_acceptance_required` 为 true 时必须列出可执行 `task_checks`（id/command/expected）；`product_metrics_required` 为 true 时必须列出 `metrics`（id/name/source/method/target）且不得有 open blocker；为 false 的项必须写明不适用理由。校验器会检查这些字段及互斥规则。
 
-## 当前状态（2027-01-01）
+## 三层验收契约（ADR-0006）
 
-- 阶段：设计冻结；当前任务 `AI-GUARD-2`（独立第三审核 Agent 与正式批准、合并分离，方案 A），允许路径为 `计划锚/**`、`tools/**`、`.github/**`、`AGENTS.md`。
+- **L1 确定性硬门禁**：`check_plan_anchor.py`、CI 的 `plan-anchor` 与离线单元测试，只看可重复命令的退出码与结构化结果。
+- **L2 任务级 AI 实机验收**：第三审核 Agent 在独立工作树中按当前任务 `task_checks` 实际运行命令并记录 `exit_code/observed`，不能用读代码代替；行为改动任务必须启用。
+- **L3 产品级业务指标**：仅试点/发布验证任务启用；`metrics` 写明数据来源、方法、目标，第三审核 Agent 独立验证并记录数据集、基线与实测值。存在 open blocker 或缺样本/基线时不得启用或标记通过。
+- 当前治理任务未进入试点/发布验证，因此 `product_metrics_required = false` 并写明理由；任务级验收为运行全部离线单元测试。
+
+## 当前状态（2027-01-02）
+
+- 阶段：设计冻结；当前任务 `AI-GUARD-2`（独立第三审核、任务级实机验收与业务指标门禁，方案 A），允许路径为 `计划锚/**`、`tools/**`、`.github/**`、`AGENTS.md`。
+- 当前任务的 `acceptance` 已声明 L2 任务级检查为全部离线单元测试；L3 产品级指标不适用（未进入试点/发布验证且外部 blockers 仍为 open）。
 - D-1、D-2 仍为 `draft`；D-3～D-7、W-1～W-4 仍为 `not_started`；本任务不改设计内容与交付物状态。
 - 旧桌面原型、测试脚本、截图与调试产物已删除；`prototype/S1/index.html` 是更早的旧草稿，仅留档，不是契约。
 - 外部 blocker：样本 1 未到；税务师确认未完成。详见 `PLAN_ANCHOR.toml` 的 `[[blockers]]`。

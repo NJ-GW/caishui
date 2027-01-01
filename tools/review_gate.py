@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import math
 import re
 import subprocess
 import sys
@@ -25,13 +26,15 @@ ROOT = TOOLS_DIR.parent
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
-from check_plan_anchor import path_allowed  # noqa: E402
+from check_plan_anchor import path_allowed, validate_acceptance  # noqa: E402
 
 ANCHOR_REL = "计划锚/PLAN_ANCHOR.toml"
 REVIEWER_ACCOUNT = "hereviewer"
 APPROVAL_CONTAINER_IMAGE = "chenp/synthadoc:1.6.0"
 APPROVAL_VOLUME = "caishui-reviewer-home"
 ALLOWED_CHECK_STATUSES = {"pass", "fail", "not_applicable"}
+BRIEF_SCHEMA_VERSION = 2
+REPORT_SCHEMA_VERSION = 2
 REQUIRED_PASS_CHECKS = (
     "scope_boundary",
     "plan_anchor_validation",
@@ -42,6 +45,8 @@ REQUIRED_CHECKS = (
     "plan_anchor_validation",
     "business_alignment",
     "tests",
+    "task_acceptance",
+    "product_metrics",
 )
 REPORT_KEYS = {
     "schema_version",
@@ -227,6 +232,22 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
 
 
+def _nonempty_text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _normalize_command(value: str) -> str:
+    return " ".join(value.split())
+
+
+def _valid_metric_value(value: object) -> bool:
+    if isinstance(value, bool) or value is None:
+        return False
+    if isinstance(value, (int, float)):
+        return math.isfinite(value)
+    return _nonempty_text(value)
+
+
 def build_brief(
     pr: dict,
     base_anchor: dict,
@@ -238,8 +259,11 @@ def build_brief(
     files = pr_files(pr)
     checks = normalize_checks(pr)
     author = (pr.get("author") or {}).get("login") or ""
+    acceptance = head_task.get("acceptance")
+    if not isinstance(acceptance, dict):
+        acceptance = {}
     return {
-        "schema_version": 1,
+        "schema_version": BRIEF_SCHEMA_VERSION,
         "generated_at": utc_now(),
         "repository": slug,
         "pr": {
@@ -259,6 +283,7 @@ def build_brief(
             "title": head_task.get("title", ""),
             "done_when": list(head_task.get("done_when", [])),
             "allowed_paths": list(head_task.get("allowed_paths", [])),
+            "acceptance": acceptance,
             "note": "当前任务目标以 PR head 提交中的任务锚为准。",
         },
         "scope_basis": {
@@ -301,7 +326,8 @@ def render_prompt(brief: dict) -> str:
   - `git diff --name-status BASE_SHA...HEAD`（BASE_SHA 使用下方 base_sha），核对实际改动文件；
   - `python tools/check_plan_anchor.py`；
   - `python tools/check_plan_anchor.py --diff-base BASE_SHA`。
-  如任务另有权威测试命令，请运行；命令失败、依赖缺失或核心路径无法验证，必须写入 blocker，不能猜测通过。
+  - 任务锚 `task.acceptance.task_checks` 中的全部 command（若 `task_acceptance_required=true`）。
+  如任务另有权威测试命令，请运行；命令失败、依赖缺失或核心路径无法验证，必须写入 blocker，不能猜测通过。运行只读命令时不得改动工作树；若某命令会产生临时产物，不得在审核工作树运行并应 fail/blocker 说明。
 - `allowed_paths` 范围以 `scope_basis.base_allowed_paths` 为准（与 CI 对 base 提交的检查一致）；当前任务目标以 `task`（PR head 的任务锚）为准。
 - GitHub `plan-anchor` 结论见 `ci` 与 `plan_anchor_ci_green`；只有它在该 head 上成功才满足正式批准前置条件；未成功、缺失或失败须作为 blocker。
 
@@ -311,13 +337,17 @@ def render_prompt(brief: dict) -> str:
 3. 是否逐条满足当前任务 `done_when`；有无自证、伪证据、跳过验证、文档声称已完成但实际未完成。若 `done_when` 要求合并前把证据写入 `计划锚/EVIDENCE/`，核对当前 head 是否已包含该证据提交，并独立运行或读取实际文件复核证据，不得只采信证据文件里的自述；最终审核通过报告、批准链接、合并记录等只能在审核/批准/合并后生成的元数据，按 `done_when` 允许在合并后补录。
 4. 对工具/代码改动，检查输入边界、失败是否 fail-closed、是否误用凭据、是否可被主 AI 绕开门禁；若任务要求自动化测试，运行对应测试命令并在 `tests` 检查项记录实际命令和结果。
 5. 对业务/设计/原型改动，检查是否偏离计划顺序、门禁或业务口径。
-6. 列明你未检查的范围，不要声称做了没有做的事。
+6. 三层验收（ADR-0006，依据 `task.acceptance`）：
+   - L2 任务级实机验收：`task.acceptance.task_acceptance_required=true` 时，必须逐条实际运行 `task_checks` 的 `command`，把每个检查的 `check_id`、`command`、真实 `exit_code`、`observed` 写入 `task_acceptance.runs`；不得只读代码/测试文件或编造输出，命令失败或无法运行必须 `fail`/blocker。required=false 时 `task_acceptance` 必须 `not_applicable` 并在 evidence 说明锚理由。
+   - L3 产品级业务指标：`task.acceptance.product_metrics_required=true` 时，按 `metrics` 中每个指标的 `source`/`method`/`target` 独立验证（读取可用业务资产与数据）；`product_metrics` 必须给出 `dataset`、`baseline` 和覆盖全部 `metric_id` 的 `measurements`（`value`/`method`/`source_ref`/`evidence`）。缺样本、缺基线、口径不明、open blocker 未解除或目标未达均不得 `pass`。required=false 时 `product_metrics` 必须 `not_applicable` 并在 evidence 说明锚理由。
+   - `tests` 的 `not_applicable` 不能替代 `task_acceptance` 或 `product_metrics` 的判定。
+7. 列明你未检查的范围，不要声称做了没有做的事。
 
 ## 最终输出
 结束时先给简短中文说明（列出实际运行的命令与结论），然后只输出一个 ```json 代码块，且只放入符合下列结构的合法 JSON：
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "verdict": "needs_changes",
   "pr_number": 0,
   "head_sha": "40位提交哈希",
@@ -329,7 +359,28 @@ def render_prompt(brief: dict) -> str:
     {"id": "scope_boundary", "status": "fail", "evidence": "文件清单与 allowed_paths 核对结果"},
     {"id": "plan_anchor_validation", "status": "fail", "evidence": "实际命令与输出摘要"},
     {"id": "business_alignment", "status": "pass", "evidence": "业务资产与 diff 核对结果"},
-    {"id": "tests", "status": "not_applicable", "evidence": "为何不适用"}
+    {"id": "tests", "status": "not_applicable", "evidence": "为何不适用"},
+    {
+      "id": "task_acceptance",
+      "status": "pass",
+      "evidence": "已逐条实际运行 task_checks 并记录结果",
+      "runs": [
+        {
+          "check_id": "unit-tests",
+          "command": "python -m unittest discover -s tools -p test_*.py -v",
+          "exit_code": 0,
+          "observed": "实际输出摘要（例如 Ran N tests ... OK）"
+        }
+      ]
+    },
+    {
+      "id": "product_metrics",
+      "status": "not_applicable",
+      "evidence": "task.acceptance 写明 product_metrics_required=false：引用理由",
+      "dataset": "",
+      "baseline": "",
+      "measurements": []
+    }
   ],
   "blocking_findings": [{"file": "仓库相对路径或 -", "detail": "阻断问题及依据"}],
   "non_blocking_findings": [],
@@ -337,8 +388,10 @@ def render_prompt(brief: dict) -> str:
 }
 ```
 输出规则：
+- `schema_version` 必须为 2。
 - `verdict` 只能是 `pass` 或 `needs_changes`。任何 blocker、任何 fail、核心路径未验证、范围越界或 CI 未成功，都必须为 `needs_changes`。
-- `verdict=pass` 要求 `blocking_findings` 为空、必须给出 `scope_boundary`、`plan_anchor_validation`、`business_alignment`、`tests` 四项检查，且 `scope_boundary`/`plan_anchor_validation`/`business_alignment` 都为 `pass`、所有 checks 状态只能为 `pass` 或 `not_applicable`（`not_applicable` 必须在 evidence 说明原因）。
+- `verdict=pass` 要求 `blocking_findings` 为空、必须给出 `scope_boundary`、`plan_anchor_validation`、`business_alignment`、`tests`、`task_acceptance`、`product_metrics` 六项检查，且 `scope_boundary`/`plan_anchor_validation`/`business_alignment` 都为 `pass`、所有 checks 状态只能为 `pass` 或 `not_applicable`（`not_applicable` 必须在 evidence 说明原因）。
+- `task_acceptance` 与 `product_metrics` 必须符合 `task.acceptance`：required=true 时分别必须为 `pass` 且字段、命令/指标覆盖齐全（`task_checks` 的 command 必须一致、`exit_code=0`；`metrics` 必须逐项覆盖且数据集/基线/证据非空）；required=false 时必须为 `not_applicable` 且 evidence 说明锚中的不适用理由。
 - 不得输出 secrets/token；不得修改工作树；不得做任何 GitHub 写操作。只依据事实，不迎合主 AI。
 
 ## 本次 PR 事实与任务锚（review brief）
@@ -411,6 +464,114 @@ def extract_orca_report(session_id: str) -> dict:
     return reports[0]
 
 
+def _validate_acceptance_checks(
+    errors: list[str],
+    checks_by_id: dict[str, dict],
+    acceptance: dict,
+) -> None:
+    task_required = acceptance.get("task_acceptance_required")
+    product_required = acceptance.get("product_metrics_required")
+
+    task_check = checks_by_id.get("task_acceptance", {})
+    task_status = task_check.get("status")
+    if task_required is True:
+        if task_status != "pass":
+            errors.append("task_acceptance_required=true 时 task_acceptance 必须为 pass")
+        else:
+            anchor_checks: dict[str, str] = {}
+            for item in acceptance.get("task_checks", []):
+                if isinstance(item, dict) and _nonempty_text(item.get("id")) and _nonempty_text(
+                    item.get("command")
+                ):
+                    anchor_checks[item["id"].strip()] = _normalize_command(item["command"])
+            runs = task_check.get("runs")
+            if not isinstance(runs, list) or not runs:
+                errors.append("task_acceptance=pass 时 runs 必须是非空列表")
+                runs = []
+            seen: set[str] = set()
+            for index, run_entry in enumerate(runs):
+                prefix = f"task_acceptance.runs[{index}]"
+                if not isinstance(run_entry, dict):
+                    errors.append(f"{prefix} 必须是对象")
+                    continue
+                check_id = run_entry.get("check_id")
+                if not _nonempty_text(check_id):
+                    errors.append(f"{prefix}.check_id 必须是非空字符串")
+                    continue
+                check_id = check_id.strip()
+                if check_id in seen:
+                    errors.append(f"task_acceptance.runs 出现重复 check_id：{check_id}")
+                seen.add(check_id)
+                command = run_entry.get("command")
+                if not _nonempty_text(command):
+                    errors.append(f"{prefix}.command 必须是非空字符串")
+                elif check_id in anchor_checks and _normalize_command(command) != anchor_checks[check_id]:
+                    errors.append(f"{prefix}.command 与任务锚 task_checks 不一致：{check_id}")
+                if check_id not in anchor_checks:
+                    errors.append(f"{prefix}.check_id 未在任务锚 task_checks 声明：{check_id}")
+                exit_code = run_entry.get("exit_code")
+                if type(exit_code) is not int or exit_code != 0:
+                    errors.append(f"{prefix}.exit_code 必须为整数 0（实际 {exit_code!r}）")
+                if not _nonempty_text(run_entry.get("observed")):
+                    errors.append(f"{prefix}.observed 必须是非空字符串")
+            missing = [check_id for check_id in anchor_checks if check_id not in seen]
+            if missing:
+                errors.append("task_acceptance.runs 缺少任务锚检查：" + ", ".join(missing))
+    elif task_required is False:
+        if task_status != "not_applicable":
+            errors.append("task_acceptance_required=false 时 task_acceptance 必须为 not_applicable")
+
+    product_check = checks_by_id.get("product_metrics", {})
+    product_status = product_check.get("status")
+    if product_required is True:
+        if product_status != "pass":
+            errors.append("product_metrics_required=true 时 product_metrics 必须为 pass")
+        else:
+            if not _nonempty_text(product_check.get("dataset")):
+                errors.append("product_metrics=pass 时 dataset 必须是非空字符串")
+            if not _nonempty_text(product_check.get("baseline")):
+                errors.append("product_metrics=pass 时 baseline 必须是非空字符串")
+            measurements = product_check.get("measurements")
+            if not isinstance(measurements, list) or not measurements:
+                errors.append("product_metrics=pass 时 measurements 必须是非空列表")
+                measurements = []
+            anchor_metrics: dict[str, dict] = {}
+            for item in acceptance.get("metrics", []):
+                if isinstance(item, dict) and _nonempty_text(item.get("id")):
+                    anchor_metrics[item["id"].strip()] = item
+            seen_metrics: set[str] = set()
+            for index, item in enumerate(measurements):
+                prefix = f"product_metrics.measurements[{index}]"
+                if not isinstance(item, dict):
+                    errors.append(f"{prefix} 必须是对象")
+                    continue
+                metric_id = item.get("metric_id")
+                if not _nonempty_text(metric_id):
+                    errors.append(f"{prefix}.metric_id 必须是非空字符串")
+                    continue
+                metric_id = metric_id.strip()
+                if metric_id in seen_metrics:
+                    errors.append(f"product_metrics.measurements 出现重复 metric_id：{metric_id}")
+                seen_metrics.add(metric_id)
+                if metric_id not in anchor_metrics:
+                    errors.append(f"{prefix}.metric_id 未在任务锚 metrics 声明：{metric_id}")
+                if not _valid_metric_value(item.get("value")):
+                    errors.append(f"{prefix}.value 必须是非空数值/非空字符串")
+                for field in ("method", "source_ref", "evidence"):
+                    if not _nonempty_text(item.get(field)):
+                        errors.append(f"{prefix}.{field} 必须是非空字符串")
+            missing_metrics = [metric_id for metric_id in anchor_metrics if metric_id not in seen_metrics]
+            if missing_metrics:
+                errors.append(
+                    "product_metrics.measurements 缺少任务锚指标：" + ", ".join(missing_metrics)
+                )
+    elif product_required is False:
+        if product_status != "not_applicable":
+            errors.append(
+                "product_metrics_required=false 时 product_metrics 必须为 not_applicable"
+            )
+
+
 def validate_report(
     report: dict,
     *,
@@ -420,6 +581,8 @@ def validate_report(
     task_id: str,
     files: list[dict],
     base_task: dict,
+    head_task: dict,
+    head_anchor: dict | None = None,
 ) -> list[str]:
     errors: list[str] = []
     if not isinstance(report, dict):
@@ -427,8 +590,23 @@ def validate_report(
     missing = sorted(REPORT_KEYS - set(report))
     if missing:
         errors.append("报告缺少字段：" + ", ".join(missing))
-    if type(report.get("schema_version")) is not int or report.get("schema_version") != 1:
-        errors.append("schema_version 必须为 1")
+    if (
+        type(report.get("schema_version")) is not int
+        or report.get("schema_version") != REPORT_SCHEMA_VERSION
+    ):
+        errors.append(f"schema_version 必须为 {REPORT_SCHEMA_VERSION}")
+    if not isinstance(head_task, dict):
+        errors.append("head_task 必须是任务锚对象")
+        head_task = {}
+    acceptance = head_task.get("acceptance")
+    if not isinstance(acceptance, dict):
+        acceptance = {}
+    acceptance_blockers = (
+        head_anchor.get("blockers", []) if isinstance(head_anchor, dict) else []
+    )
+    acceptance_errors = validate_acceptance(head_task, acceptance_blockers)
+    for message in acceptance_errors:
+        errors.append("任务锚 acceptance 无效：" + message)
     verdict = report.get("verdict")
     if not isinstance(verdict, str) or verdict not in {"pass", "needs_changes"}:
         errors.append("verdict 只能是 pass 或 needs_changes")
@@ -449,6 +627,7 @@ def validate_report(
             errors.append(f"{key} 必须是非空字符串")
     checks = report.get("checks")
     check_statuses: dict[str, str] = {}
+    checks_by_id: dict[str, dict] = {}
     if not isinstance(checks, list) or not checks:
         errors.append("checks 必须是非空列表")
     else:
@@ -464,6 +643,7 @@ def validate_report(
                 continue
             if cid in check_statuses:
                 errors.append(f"checks 出现重复 id：{cid}")
+            checks_by_id.setdefault(cid, check)
             if not isinstance(status, str) or status not in ALLOWED_CHECK_STATUSES:
                 errors.append(f"checks[{cid}].status 非法：{status!r}")
             if not isinstance(evidence, str) or not evidence.strip():
@@ -500,6 +680,8 @@ def validate_report(
         for cid, status in check_statuses.items():
             if status not in {"pass", "not_applicable"}:
                 errors.append(f"verdict=pass 但 checks[{cid}] 状态为 {status}")
+        if not acceptance_errors:
+            _validate_acceptance_checks(errors, checks_by_id, acceptance)
     return errors
 
 
@@ -611,6 +793,8 @@ def approval_gate(
         task_id=str(head_task.get("id")),
         files=files,
         base_task=base_task,
+        head_task=head_task,
+        head_anchor=head_anchor,
     )
     if errors:
         raise GateError("第三审核报告未通过门禁：\n- " + "\n- ".join(errors))
@@ -708,6 +892,11 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     head_sha = str(pr.get("headRefOid") or "")
     base_anchor, base_task = load_anchor_at(base_sha, slug)
     head_anchor, head_task = load_anchor_at(head_sha, slug)
+    acceptance_errors = validate_acceptance(head_task, head_anchor.get("blockers", []))
+    if acceptance_errors:
+        raise GateError(
+            "当前任务 acceptance 无效，不能派发第三审核：\n- " + "\n- ".join(acceptance_errors)
+        )
     brief = build_brief(pr, base_anchor, base_task, head_anchor, head_task, slug)
     prompt = render_prompt(brief)
     out_dir = (
