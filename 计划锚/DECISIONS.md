@@ -47,6 +47,22 @@
   - 本任务 `AI-GUARD-1` 允许改 `计划锚/**`、`tools/**`、`.github/**`、`AGENTS.md`；不改 `设计/S1/**`，不改交付物状态。
 - 后果：`passed` 前必须先由人类在外部 ledger 写入批准记录；批准后的产物或证据任何改动都会使哈希不匹配而失败；CI 仍需后续通过公开仓库规则集与独立审批镜像执行服务端边界。
 
+## ADR-0005 第三审核 Agent 独立审核、hereviewer 形式批准、主 AI 合并（方案 A）
+
+- 日期：2027-01-01
+- 状态：Accepted
+- 来源：用户 m07151 回复“用A”，确认采用方案 A（第三审核 Agent 判断 → hereviewer 在 GitHub 上盖章 → 主 AI 合并）。
+- 背景：`hereviewer` 与 main 保护已经提供“非作者 Code Owner 正式批准”的服务端约束，但 `hereviewer` 只是批准身份，不判断业务内容；主 AI 若无独立审核，仍可能在自己的上下文里自证正确。需要一个与主 AI 上下文隔离的第三审核 Agent 读取业务资产、任务锚与 PR diff，先独立判断是否应进入正式批准。
+- 决定：
+  1. 自本 ADR 生效后新开的变更 `main` 的 PR，先由 Orca 在隔离工作树派发一个全新的独立编码 Agent 会话作为第三审核 Agent；除用户明确豁免外不得跳过。实测使用 Orca 的 `pi`（不使用会继承 Orca `GH_TOKEN` 的 DSH 会话；若改用其他 Agent，须先确认它没有 GitHub 写凭据）。第三审核 Agent 不接收主 AI 聊天记录，不读取或以 `计划锚/EVIDENCE/` 中主 AI 的自证作为通过依据；它只读取业务资产、业务目标、当前任务锚、PR diff、PR 元数据与 GitHub CI 结果，自行运行校验命令并输出结构化审核报告。
+  2. 第三审核 Agent 只读审核：不得修改文件、提交、推送、创建/编辑 PR、批准或合并，也不得接触 hereviewer 凭据。结论为 `needs_changes`、报告无效、无法绑定时，主 AI 必须修复后重新派发审核，不得进入正式批准。
+  3. `verdict=pass` 且报告绑定当前 PR 编号、`head_sha`、`base_sha`、`task_id`、无 blocker，并且 GitHub `plan-anchor` 检查在 `head_sha` 上成功时，由隔离 `hereviewer` 环境代用户提交一次正式 GitHub Approval。`hereviewer` 不参与业务判断，其批准仅表示满足 GitHub 的非作者 Code Owner 盖章要求；不得在审核未通过时批准。
+  4. 主 AI 只有在 `hereviewer` 对当前 `head_sha` 的正式批准有效、`plan-anchor` 成功、且没有未解决的 `hereviewer` 拒绝时，才可合并 PR；不得使用 `--admin` 或绕过保护。若 `hereviewer` 曾 `CHANGES_REQUESTED` 或需要业务取舍，停下来交用户决定。
+  5. `tools/review_gate.py` 负责生成审核 brief/提示词、从 Orca 会话提取并校验报告、校验前置条件后调用隔离 `hereviewer` 批准以及合并前校验；仓库与工具不保存 `hereviewer` 令牌，令牌仅在 Docker 卷 `caishui-reviewer-home:/reviewer/token`。
+  6. 当前治理任务升级为 `AI-GUARD-2`，用于落文并实测该流程；不改变 `设计/S1/**`、`DELIVERABLES.csv` 状态、D-1～D-7/W-1～W-4 状态。
+- 放弃的替代项：方案 B（去掉必须批准，主 AI 直接合并）能少一步，但丢失非作者服务端约束；让第三审核 Agent 直接持有 `hereviewer` 令牌会混淆“业务判断”与“GitHub 批准身份”。
+- 后果：每次 PR 多一轮独立审核；审核意见与 GitHub 正式批准分离，主 AI 不能自己把结论改成通过；本机仍需按 `人工批准记录说明.md` 单独处理 `DELIVERABLES.csv` 的 `passed`。
+
 ## 待决（Open）
 
 - `OPEN-1`：样本 1 未到，D-2/D-3/D-6 只能按默认假设草拟，D-7 前必须补核；见 `PLAN_ANCHOR.toml` 的 `BLK-SAMPLE-1`。

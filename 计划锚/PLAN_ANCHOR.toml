@@ -16,8 +16,8 @@ note = "设计底稿在 D-7 通过前只是草稿；page/字段/动作只能引�
 
 [current_task]
 # 新的对话或 AI 会话从这里认领唯一任务；未列出的目录不得改动。
-id = "AI-GUARD-1"
-title = "本机人工批准记录与资产哈希校验加固"
+id = "AI-GUARD-2"
+title = "独立第三审核 Agent 与正式批准、合并分离（方案 A）"
 kind = "governance"
 allowed_paths = [
   "计划锚/**",
@@ -27,11 +27,10 @@ allowed_paths = [
 ]
 deliverables = []
 done_when = [
-  "人工批准记录放在工作区外目录，校验器只认外部记录，不再以 approver 名称黑名单或可写 CSV 作为批准依据",
-  "DELIVERABLES.csv 中任何 passed 交付物都必须在外部记录中匹配 item_id、approver、approved_at、产物与证据的 SHA-256；缺失、篡改、AI 自批或哈希变化即失败",
-  "提供人工写批准记录的工具与说明；本机 workspace-write 不得写入外部批准目录",
-  "在隔离副本执行正反例并通过，证据写入 计划锚/EVIDENCE/",
-  "不改变设计/S1 内容、不改变 D-1～D-7/W-1～W-4 状态；完成后由用户决定下一任务",
+  "按 ADR-0005 落文：第三审核 Agent 只读业务资产、任务锚与 PR diff 并独立验证，输出绑定 PR/head/task 的结构化结论；主 AI 只见结论，不代替它判断",
+  "提供可复核的派发提示词、报告校验与合并前置校验工具；工具不保存 hereviewer 令牌；verdict=needs_changes 或核验缺项时不得进入正式批准",
+  "在新治理 PR 上实测一次完整流程：PR 提交后，先把当前 head 可得的实测证据（命令输出、测试结果、第三审核报告等）写入 计划锚/EVIDENCE/ 并提交到本 PR；含证据的 head 经新一轮 Orca 第三审核 Agent 审核通过、hereviewer 在当前 head 正式批准后，主 AI 才合并；最终第三审核通过报告、hereviewer 批准链接与合并记录在合并后通过证据 PR 补录留档（证据 PR 同样走完整流程）",
+  "不改变设计/S1 内容、不改变 D-1～D-7/W-1～W-4 状态、不改变 DELIVERABLES.csv 的交付物状态；完成后由用户决定下一任务",
 ]
 
 [gates]

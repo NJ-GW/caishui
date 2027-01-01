@@ -1,0 +1,60 @@
+审核完成，实际执行的只读命令与结论：
+
+- `git rev-parse HEAD` → `f767c7528da139ebe858f7b8223e774b0dc61008`（与 brief 一致）；`git status --porcelain` 为空。
+- `git diff --name-status c789ca4…...HEAD` → 11 个文件，全部在 base 任务 `allowed_paths`（`计划锚/**`、`tools/**`、`.github/**`、`AGENTS.md`）内；`设计/S1/**`、`计划锚/DELIVERABLES.csv`、`计划锚/TRACEABILITY.csv` 无改动。
+- `python tools/check_plan_anchor.py` 与 `--diff-base c789ca4…` → 均“计划锚检查通过”，退出码 0。
+- `python -m unittest discover -s tools -p "test_*.py" -v` → 17 项全部 OK（`pytest` 未安装，改用 unittest）。
+- 独立复现：`validate_report` 对 `business_alignment` 状态为 `not_applicable` 的 `verdict=pass` 报告返回空错误列表（放行），与流程文档步骤 6、审核提示词以及 `计划锚/EVIDENCE/AI-GUARD-2-PR8-premerge.md` 中“前三项/三项核心检查必须 pass”的声明不符。
+
+```json
+{
+  "schema_version": 1,
+  "verdict": "needs_changes",
+  "pr_number": 8,
+  "head_sha": "f767c7528da139ebe858f7b8223e774b0dc61008",
+  "base_sha": "c789ca4b7f048c0fde16fb32fb88fae18882946f",
+  "task_id": "AI-GUARD-2",
+  "reviewed_at": "2027-01-01T22:55:00+08:00",
+  "summary": "范围、计划锚与 17 项离线测试均通过，但门禁代码未按文档与提示词要求强制 business_alignment 为 pass，证据文件对修补结果的表述与实际实现不符，需修复后再审核。",
+  "checks": [
+    {
+      "id": "scope_boundary",
+      "status": "pass",
+      "evidence": "git diff --name-status c789ca4b7f048c0fde16fb32fb88fae18882946f...HEAD 实际改动 11 个文件（AGENTS.md、tools/review_gate.py、tools/test_review_gate.py、计划锚/DECISIONS.md、计划锚/PLAN_ANCHOR.toml、计划锚/README.md、计划锚/第三审核Agent与合并流程.md、计划锚/EVIDENCE/AI-GUARD-2-PR8-{premerge.md,premerge-tests.txt,round1-review.txt,round2-review.txt}），全部落在 base 任务 AI-GUARD-1 的 allowed_paths（计划锚/**、tools/**、.github/**、AGENTS.md）内；设计/S1、DELIVERABLES.csv、TRACEABILITY.csv 无改动；锚切换在独立提交 48d7c0b 先行。"
+    },
+    {
+      "id": "plan_anchor_validation",
+      "status": "pass",
+      "evidence": "python tools/check_plan_anchor.py 输出“计划锚检查通过。当前任务 AI-GUARD-2…”退出码 0；python tools/check_plan_anchor.py --diff-base c789ca4b7f048c0fde16fb32fb88fae18882946f 输出“计划锚检查通过（diff-base …）”退出码 0；brief 中 plan-anchor CI 为 COMPLETED/SUCCESS 且 plan_anchor_ci_green=true（未自行用 gh 查询远端 CI）。"
+    },
+    {
+      "id": "business_alignment",
+      "status": "fail",
+      "evidence": "未改设计/S1、未改 DELIVERABLES.csv 状态、未引入禁止依赖或构建链，ADR-0005 与流程文档方向与方案 A 一致；但 tools/review_gate.py:35 的 REQUIRED_PASS_CHECKS 仅含 scope_boundary、plan_anchor_validation，独立运行 validate_report 验证 business_alignment=not_applicable 的 verdict=pass 报告返回 []（放行），与 计划锚/第三审核Agent与合并流程.md:119、tools/review_gate.py 审核提示词（“三项都为 pass”）及 计划锚/EVIDENCE/AI-GUARD-2-PR8-premerge.md:18/22（“三项核心检查必须 pass”）的声明不符，也未满足 done_when 第 2 条“核验缺项时不得进入正式批准”。"
+    },
+    {
+      "id": "tests",
+      "status": "pass",
+      "evidence": "python -m unittest discover -s tools -p \"test_*.py\" -v 实际运行 17 项全部 OK（pytest 未安装，改用 unittest）；与 计划锚/EVIDENCE/AI-GUARD-2-PR8-premerge-tests.txt 中记录的 17 项结果一致。但测试未覆盖 business_alignment=not_applicable 场景，因此未发现上述门禁漏洞。"
+    }
+  ],
+  "blocking_findings": [
+    {
+      "file": "tools/review_gate.py",
+      "detail": "REQUIRED_PASS_CHECKS = (\"scope_boundary\", \"plan_anchor_validation\")（第 35 行）缺少 business_alignment。独立调用 validate_report 对 checks 中 business_alignment 状态为 not_applicable 的 verdict=pass 报告返回空错误列表，approval_gate 会据此放行进入 hereviewer 正式批准。这与流程文档步骤 6（第 119 行）、审核提示词输出规则（“scope_boundary/plan_anchor_validation/business_alignment 都为 pass”）、以及 计划锚/EVIDENCE/AI-GUARD-2-PR8-premerge.md 第 18/22 行“本轮已把四项检查设为必备、三项核心检查必须 pass”的声明直接矛盾，违反 done_when 第 2 条“核验缺项时不得进入正式批准”，且属于第二轮审核阻断项未真正修复、证据文件自述与实际实现不符。需将 business_alignment 纳入 REQUIRED_PASS_CHECKS，并补充对应回归测试后重新审核。"
+    }
+  ],
+  "non_blocking_findings": [
+    "tools/review_gate.py validate_report 中 schema_version 校验用 `report.get(\"schema_version\") != 1`，JSON 布尔 true 在 Python 中等于 1，会通过该校验，建议校验为 int 且非 bool。",
+    "tools/review_gate.py 未校验第三审核 Orca 会话的 agent 类型（文档要求使用 pi 而非会继承 GH_TOKEN 的 dsh），也未校验该工作树是否为本 PR head 分支的独立工作树，仅校验 HEAD SHA 与工作树干净；属已声明的主 AI 宿主权限边界内风险。",
+    "tools/review_gate.py 中 find_report_in_text 仅被测试使用，生产路径用 extract_orca_report 中的 report_blocks_in_text，存在少量重复逻辑。",
+    "tools/test_review_gate.py 未覆盖 business_alignment=not_applicable、schema_version 为布尔值、approval_gate 端到端拒绝路径等用例。"
+  ],
+  "not_reviewed": [
+    "Docker 批准调用链（docker_hereviewer_approve 使用 chenp/synthadoc:1.6.0、卷 caishui-reviewer-home 挂载 /reviewer/token、--dns 8.8.8.8 连通性、GitHub API 提交 APPROVE 的实际行为），因只读约束禁止运行 Docker 而未执行。",
+    "未用 gh 或任何凭据独立查询 GitHub 上 PR #8 的实时 statusCheckRollup、reviews、分支保护规则或评论；plan-anchor CI 结论取自 brief 的 ci 与 plan_anchor_ci_green 字段。",
+    "未读取主 AI 聊天记录、其他 Orca 会话消息内容、scratch/ 或 D:\\caishui-pilot；未复核两轮历史审核报告文件中除被引用结论外的全部内容。",
+    "设计/S1/** 各文件内容本身未做业务复审（本 diff 未改动它们）。"
+  ]
+}
+```

@@ -1,0 +1,98 @@
+我实际运行的只读命令及结论：
+- `git rev-parse HEAD` 得到的 HEAD 与 brief 中的 `head_sha` 一致，为 `47b51ca63131b1c80ae07f1ecd1ae2b05fbd603c`；`git status --porcelain` 输出为空。
+- `git diff --name-status c789ca4...HEAD` 列出 5 个文件：`tools/review_gate.py`、`计划锚/DECISIONS.md`、`计划锚/PLAN_ANCHOR.toml`、`计划锚/README.md`、`计划锚/第三审核Agent与合并流程.md`；我还从 base 提交的 `PLAN_ANCHOR.toml` 确认了 `allowed_paths`，这 5 个文件全部落在该范围内。
+- `python tools/check_plan_anchor.py` 与 `python tools/check_plan_anchor.py --diff-base c789ca4...` 均以退出码 0 结束，输出为“计划锚检查通过”。
+- 我在只读条件下用 `python -B` 直接调用 `review_gate.validate_report`，测试一份 `verdict=needs_changes` 且含 fail 检查项和 blocker 的报告，得到 `errors=[]`（即零错误），确认它会放行该报告，属于门禁漏洞。
+- 我阅读了 `AGENTS.md`、`PLAN_ANCHOR.toml`、`DECISIONS.md`、`README.md`、`第三审核Agent与合并流程.md`、`review_gate.py`、`check_plan_anchor.py` 的路径与主入口、`.github/workflows/plan-anchor.yml`，并用 `orca agent list/show/read` 核对了会话 JSON 结构（只读元数据）。
+- 结论：存在阻断问题，`verdict=needs_changes`。
+
+```json
+{
+  "schema_version": 1,
+  "verdict": "needs_changes",
+  "pr_number": 8,
+  "head_sha": "47b51ca63131b1c80ae07f1ecd1ae2b05fbd603c",
+  "base_sha": "c789ca4b7f048c0fde16fb32fb88fae18882946f",
+  "task_id": "AI-GUARD-2",
+  "reviewed_at": "2027-01-01T21:40:48+08:00",
+  "summary": "文件范围与计划锚校验通过，但 tools/review_gate.py 的 validate_report 未要求 verdict=pass，needs_changes 报告可被接受并进入 hereviewer 正式批准；且旧 head 上的 hereviewer CHANGES_REQUESTED 被忽略，门禁可被绕过，需修复。",
+  "checks": [
+    {
+      "id": "scope_boundary",
+      "status": "pass",
+      "evidence": "git diff --name-status c789ca4...HEAD 仅列出 tools/review_gate.py、计划锚/DECISIONS.md、计划锚/PLAN_ANCHOR.toml、计划锚/README.md、计划锚/第三审核Agent与合并流程.md；base 提交 c789ca4 的 PLAN_ANCHOR.toml 中 allowed_paths 为 计划锚/**、tools/**、.github/**、AGENTS.md，改动全部落在范围内。"
+    },
+    {
+      "id": "plan_anchor_validation",
+      "status": "pass",
+      "evidence": "python tools/check_plan_anchor.py 退出码 0，输出“计划锚检查通过。当前任务 AI-GUARD-2…”；python tools/check_plan_anchor.py --diff-base c789ca4b7f048c0fde16fb32fb88fae18882946f 退出码 0，输出“计划锚检查通过（diff-base c789ca4…）”。"
+    },
+    {
+      "id": "business_alignment",
+      "status": "pass",
+      "evidence": "diff 未触及 设计/S1/**、DELIVERABLES.csv、TRACEABILITY.csv，PLAN_ANCHOR.toml 仅改 current_task 的 id/title/done_when，未改 gates/blockers/交付物状态；DECISIONS.md 追加 ADR-0005（Accepted，来源用户确认），流程文档与 ADR-0005 口径总体一致；未引入禁止依赖或前端构建链。"
+    },
+    {
+      "id": "tool_safety",
+      "status": "fail",
+      "evidence": "tools/review_gate.py:417 validate_report 只在 verdict==\"pass\" 分支检查必备项；只读调用 python -B 验证：verdict=needs_changes、checks 含 scope_boundary=fail、blocking_findings 非空、其余字段齐全的报告返回 errors=[]，approval_gate 随即放行，cmd_approve 会继续向 hereviewer 提交 APPROVE（正文还会写入“第三审核 Agent 结论：needs_changes”）。tools/review_gate.py:518-520 ensure_no_hereviewer_rejection 仅按当前 head 的 commit_id 过滤 reviews，旧 head 上的 CHANGES_REQUESTED 被忽略。"
+    },
+    {
+      "id": "done_when_alignment",
+      "status": "fail",
+      "evidence": "done_when 第 2 条要求“verdict=needs_changes 或核验缺项时不得进入正式批准”，被 validate_report 漏洞直接违反；done_when 第 3 条要求实测完整流程并把命令输出、报告、批准链接写入 计划锚/EVIDENCE/，当前 diff 未新增任何 EVIDENCE 文件，且流程文档 §3 步骤 7 允许本次治理流程证据只留在时间线/Orca 会话，与 done_when 要求口径不一致（此条本身待合并后证据 PR 补齐）。"
+    },
+    {
+      "id": "tests",
+      "status": "not_applicable",
+      "evidence": "仓库无自动化测试框架或任务指定的权威测试命令；已以只读方式执行语法/模块内函数调用验证（python -B 调用 validate_report）以及两个计划锚校验命令。"
+    }
+  ],
+  "blocking_findings": [
+    {
+      "file": "tools/review_gate.py",
+      "detail": "validate_report（约 345-424 行，关键分支 417 行）未拒绝 verdict=needs_changes：结构完整的 needs_changes 报告错误列表为空，approval_gate 返回成功，cmd_approve/cmd_merge 会继续提交 hereviewer APPROVE（批准正文甚至记录 needs_changes）。这直接违反 ADR-0005 第 2、3 条和 AI-GUARD-2 done_when 第 2 条“verdict=needs_changes…不得进入正式批准”。已用 python -B 只读复现：errors=[]。修复应在 validate_report 中显式要求 verdict 必须等于 pass（或对 needs_changes 直接返回错误并阻断 approve/merge）。"
+    },
+    {
+      "file": "tools/review_gate.py",
+      "detail": "ensure_no_hereviewer_rejection（约 518-526 行）只检查 commit_id == 当前 head_sha 的 hereviewer reviews。hereviewer 若在旧 head 上提交 CHANGES_REQUESTED，主 AI 只需 push 一个新提交即可让该拒绝被忽略，随后工具自动批准/合并；违反 ADR-0005 第 4 条“没有未解决的 hereviewer 拒绝…若 hereviewer 曾 CHANGES_REQUESTED…停下来交用户决定”。应检查 PR 上 hereviewer 的全部 reviews 状态（未 dismiss/未被后续处理则无论哪个 commit 都阻断并交用户），至少不得仅按当前 commit_id 过滤。"
+    }
+  ],
+  "non_blocking_findings": [
+    {
+      "file": "计划锚/EVIDENCE/",
+      "detail": "未发现 AI-GUARD-2 的实测证据文件（命令输出、报告、hereviewer 批准链接、CI URL）。流程文档说明证据需在合并后由证据 PR 补录可理解，但 done_when 第 3 条明确要求写入 计划锚/EVIDENCE/，而 §3 步骤 7 又写“证据可保存在 PR 时间线、DSH Timeline 与 Orca 会话中”，口径不一致；需在后续证据 PR 按 done_when 落盘，并在任务完成前复核。"
+    },
+    {
+      "file": "AGENTS.md",
+      "detail": "AGENTS.md 在 allowed_paths 内但本次未更新，红线/标准工作循环中未体现“新 PR 必须走第三审核 Agent → hereviewer 形式批准 → 主 AI 合并，豁免需记明”的要求；后续会话仅读 AGENTS.md 时可能跳过该流程。建议补充引用 ADR-0005 与 计划锚/第三审核Agent与合并流程.md。"
+    },
+    {
+      "file": "tools/review_gate.py",
+      "detail": "pr_files 依赖 gh pr view --json files（GitHub GraphQL first:100），超过 100 个文件时 scope_violations 可能漏检第 101 个起的越界路径；虽然 CI 的 check_plan_anchor.py --diff-base 会兜底，仍建议改用分页 API 或直接基于 base...head 的 git diff 计算文件清单。"
+    },
+    {
+      "file": "tools/review_gate.py",
+      "detail": "extract_orca_report/find_report_in_text（约 303-343 行）取最后一个含 schema_version/verdict 的 assistant 消息中的最后一个 ```json 块，不校验该消息是否为会话最终结论，也不校验是否只有一个报告块；若审核者先给出 pass 报告、后在后续消息口头改判但未再输出 JSON，工具会沿用旧 pass。建议要求最终 assistant 消息且唯一报告块。"
+    },
+    {
+      "file": "tools/review_gate.py",
+      "detail": "cmd_prepare 在存在范围越界或 plan-anchor 未成功时仍返回 0（仅打印提示）；虽 approve 有硬门禁，但建议对 scope_violations 或 CI 未成功返回非零，减少误派发。"
+    },
+    {
+      "file": "计划锚/第三审核Agent与合并流程.md",
+      "detail": "步骤 3 默认把 brief/prompt 写到主工作树的 scratch/review-gate/，同时提示词禁止审核者读取 scratch/；现有提示词已明确该限制，但建议在文档中说明审核工作树不包含主工作树 scratch 内容，避免操作误读。"
+    }
+  ],
+  "not_reviewed": [
+    "未实际执行 tools/review_gate.py 的 prepare/approve/merge（需 GitHub 认证、hereviewer Docker 卷与 GitHub 写操作，超出只读权限）；未验证 Docker 卷 caishui-reviewer-home:/reviewer/token 的实际存在、hereviewer 身份及 GitHub main 分支保护规则。",
+    "未访问 GitHub PR #8 的正文、评论、审批时间线与 Actions 运行详情；plan-anchor CI SUCCESS 仅依据 brief 中的 ci 字段与 plan_anchor_ci_green=true，未用 gh 复核。",
+    "未验证真实 Orca 会话下 extract_orca_report 的端到端解析（仅以 orca agent list/show/read 只读检查了 JSON 字段结构，未读取主 AI 会话内容作为依据）。",
+    "未检查 设计/S1/**、prototype/**、历史版本/** 的具体内容（本次 diff 未涉及，仅确认未改动）。",
+    "未检查 DSH Timeline、主 AI 聊天记录、scratch/ 与 D:\\caishui-pilot（按审核要求不读取）。"
+  ]
+}
+```
+
+=== END ===
+
