@@ -19,7 +19,7 @@
 2. **第三审核不通过 → 不批准。** `verdict=needs_changes`、报告缺字段/绑错提交、审核工作树被修改、`plan-anchor` CI 未成功、改动越出 base 任务 `allowed_paths`，都使 `tools/review_gate.py` 拒绝进入正式批准。
 3. **批准绑定当前提交。** 报告、GitHub 检查和 hereviewer 的 `APPROVE` 都必须绑定当前 PR 的 `head_sha` 与 `base_sha`。审核后再 push 会让旧报告失效；必须创建新审核工作树/新会话重新审核。
 4. **主 AI 合并。** 只有 hereviewer 在当前 head 上有正式 `APPROVED`、`plan-anchor` 成功、第三审核报告仍为 `pass` 时，主 AI 才能用 `gh pr merge --merge --match-head-commit <head_sha>` 合并；禁止 `--admin`、强制推送或删除保护规则。
-5. **不改历史证据。** `计划锚/EVIDENCE/` 中的旧记录只追加；被验证 PR 的批准/合并链接在合并后由后续证据 PR 补录（证据 PR 本身同样走本流程）。
+5. **不改历史证据；证据先于合并。** `计划锚/EVIDENCE/` 中的旧记录只追加。主 AI 在 PR 提交后、最终第三审核前，先把当前 head 可得的实测证据写入 `计划锚/EVIDENCE/` 并提交到本 PR（命令输出、测试结果、已产生的审核报告、`prepare`/`approve`/`merge` 的 dry-run 结果等）；含证据的 head 经第三审核 Agent 通过、hereviewer 正式批准后主 AI 才合并。最终第三审核通过报告、hereviewer 批准链接与合并提交等只能事后生成的元数据，在合并后通过证据 PR 补录（证据 PR 本身同样走本流程）；不得把合并前应提交的证据推迟到合并后。
 
 ## 3. 一次完整流程
 
@@ -51,7 +51,13 @@ gh pr checks <N> --repo NJ-GW/caishui --watch --interval 10
 
 CI 未成功不派发正式审核，也不能把“等 CI”写成 pass。主 AI 自己先运行 `python tools/check_plan_anchor.py`，但这只是准备，不是第三审核结论。
 
-### 步骤 3：生成第三审核 brief 与提示词
+### 步骤 3：先把合并前证据提交到本 PR
+
+- 主 AI 将截至当前 head 可得的实测证据写入 `计划锚/EVIDENCE/`，例如：完整命令、时间、退出码与关键输出、测试结果、此前轮次的第三审核报告、`prepare`/`approve`/`merge` 的 dry-run 结果、已确认的 CI URL 等。不得把尚未发生的结果预填为已通过，也不得伪造审核报告。
+- 证据提交与 `push` 会改变 PR head；须重新等待 `plan-anchor` CI 在该 head 成功，再以含证据的 head 进入 `prepare` → 第三审核 → hereviewer 批准。旧 head 的报告与批准全部失效。
+- 最终第三审核通过报告、hereviewer 批准链接与合并提交只能在审核/批准/合并后生成，属于步骤 8 的合并后补录；它们不作为合并前置，但不影响本步骤必须先提交的证据范围。
+
+### 步骤 4：生成第三审核 brief 与提示词
 
 ```powershell
 python tools/review_gate.py prepare --pr <N>
@@ -65,7 +71,7 @@ python tools/review_gate.py prepare --pr <N>
 
 它**不把主 AI 的 PR 正文自述、聊天记录或 `计划锚/EVIDENCE/` 放入 brief**。若 `prepare` 提示范围越界或 CI 未成功，先修正，不要启动审核。
 
-### 步骤 4：由 Orca 在独立工作树启动第三审核 Agent
+### 步骤 5：由 Orca 在独立工作树启动第三审核 Agent
 
 ```powershell
 $headRef = (gh pr view <N> --repo NJ-GW/caishui --json headRefName --jq .headRefName)
@@ -100,7 +106,7 @@ $prompt = Get-Content -Raw -Encoding UTF8 "scratch\review-gate\pr-<N>\prompt.md"
 
 如果 Orca 无法启动（例如配额/鉴权错误）或会话没产生最终 JSON 报告，本次审核**未通过**：不要伪造报告，不要进入批准；稍后重新派发一个全新会话。
 
-### 步骤 5：校验报告；先 dry-run，再提交 hereviewer 形式批准
+### 步骤 6：校验报告；先 dry-run，再提交 hereviewer 形式批准
 
 ```powershell
 python tools/review_gate.py approve --pr <N> --reviewer-session <orcaSessionId> --dry-run
@@ -110,7 +116,7 @@ python tools/review_gate.py approve --pr <N> --reviewer-session <orcaSessionId>
 `approve` 的硬门禁（任意一项失败即拒绝，无豁免）：
 
 - PR 必须 open、非draft，且作者不是 hereviewer；
-- 第三审核报告必须位于该 Orca 会话**最后一条 assistant 消息**中、为合法 JSON、该消息中只能有一个结构化报告块、`verdict=pass`、所有 checks 只能为 `pass`/`not_applicable`、blocking_findings 为空，且 `scope_boundary` 与 `plan_anchor_validation` 必须为 `pass`；若最终消息没有报告、出现多个报告块或审核者后续改判但未重新输出报告，工具必须拒绝；
+- 第三审核报告必须位于该 Orca 会话**最后一条 assistant 消息**中、为合法 JSON、该消息中只能有一个结构化报告块、`verdict=pass`、所有 checks 只能为 `pass`/`not_applicable`、blocking_findings 为空，必须具备 `scope_boundary`、`plan_anchor_validation`、`business_alignment`、`tests` 四项检查且 `scope_boundary`/`plan_anchor_validation`/`business_alignment` 为 `pass`；若最终消息没有报告、出现多个报告块或审核者后续改判但未重新输出报告，工具必须拒绝；
 - 报告的 `pr_number/head_sha/base_sha/task_id` 与当前 PR 和 head 任务锚完全一致；
 - PR 文件不得越出 base 任务 `allowed_paths`；
 - 当前 head 上 `plan-anchor` 必须 `SUCCESS`；
@@ -121,7 +127,7 @@ python tools/review_gate.py approve --pr <N> --reviewer-session <orcaSessionId>
 
 若报告是 `needs_changes`：工具在校验阶段直接拒绝进入批准；修复问题、push 新提交、重新 `prepare` → 新工作树 → 新审核会话 → 新报告。**不能**用旧报告给新 head 批准；**不能**让 hereviewer 先盖章再补意见。
 
-### 步骤 6：主 AI 合并前再校验并合并
+### 步骤 7：主 AI 合并前再校验并合并
 
 ```powershell
 python tools/review_gate.py merge --pr <N> --reviewer-session <orcaSessionId> --dry-run
@@ -136,10 +142,11 @@ gh pr merge <N> --repo NJ-GW/caishui --merge --match-head-commit <head_sha>
 
 合并后核对 `gh pr view <N> --json state,mergedAt,mergeCommit` 为 `MERGED`。未使用 `--admin`。
 
-### 步骤 7：补录证据与收尾
+### 步骤 8：合并后补录最终元数据与收尾
 
-- 必须把被验证 PR 的 PR URL、head/base SHA、Orca 审核会话 ID、第三审核结构化报告、`prepare`/`approve`/`merge` 的 dry-run 和实际命令输出、hereviewer 批准 URL、`plan-anchor` CI URL、合并提交写入 `计划锚/EVIDENCE/`；不得只留在聊天或时间线。
-- 因证据只能在被验证 PR 合并后取得，补录通过新的证据 PR 完成；**该证据 PR 也完整走本流程（第三审核 → hereviewer 正式批准 → 主 AI 合并）**。证据 PR 自身的审核/批准/合并发生在它提交之后、无法写回它自己的 diff，故这部分元数据记录在该 PR 时间线、DSH Timeline 与 Orca 会话；这仅用于证据 PR 自身闭环，不豁免被验证 PR 证据落盘到 `计划锚/EVIDENCE/` 的要求。
+- 合并前必须已在被验证 PR 的当前 head 中包含 `计划锚/EVIDENCE/` 的合并前证据提交，并由针对该含证据 head 的第三审核 `pass` 与 hereviewer 正式批准覆盖；未做到则不得合并。
+- 合并后，主 AI 把最终第三审核通过报告、Orca 审核会话 ID、PR URL、head/base SHA、`approve`/`merge` 实际命令输出、hereviewer 批准 URL、`plan-anchor` CI URL、合并提交等只能事后生成的元数据补录到 `计划锚/EVIDENCE/`；不得只留在聊天或时间线。
+- 补录通过新的证据 PR 完成；**该证据 PR 也完整走本流程（第三审核 → hereviewer 正式批准 → 主 AI 合并）**。证据 PR 自身的审核/批准/合并元数据记录在该 PR 时间线、DSH Timeline 与 Orca 会话，这仅用于证据 PR 自身闭环。
 
 ## 4. 失败与边界
 

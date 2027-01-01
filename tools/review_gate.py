@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import base64
 import json
-import os
 import re
 import subprocess
 import sys
@@ -30,12 +29,16 @@ from check_plan_anchor import path_allowed  # noqa: E402
 
 ANCHOR_REL = "计划锚/PLAN_ANCHOR.toml"
 REVIEWER_ACCOUNT = "hereviewer"
-APPROVAL_CONTAINER_IMAGE = os.environ.get(
-    "CAISHUI_REVIEWER_DOCKER_IMAGE", "chenp/synthadoc:1.6.0"
-)
-APPROVAL_VOLUME = os.environ.get("CAISHUI_REVIEWER_DOCKER_VOLUME", "caishui-reviewer-home")
+APPROVAL_CONTAINER_IMAGE = "chenp/synthadoc:1.6.0"
+APPROVAL_VOLUME = "caishui-reviewer-home"
 ALLOWED_CHECK_STATUSES = {"pass", "fail", "not_applicable"}
 REQUIRED_PASS_CHECKS = ("scope_boundary", "plan_anchor_validation")
+REQUIRED_CHECKS = (
+    "scope_boundary",
+    "plan_anchor_validation",
+    "business_alignment",
+    "tests",
+)
 REPORT_KEYS = {
     "schema_version",
     "verdict",
@@ -301,8 +304,8 @@ def render_prompt(brief: dict) -> str:
 ## 审核重点
 1. 改动文件是否全部落在 base 任务的 allowed_paths 内。
 2. 是否遵守 AGENTS.md 红线与唯一权威（开工计划 v0.3、设计/S1 schema/字典等）；是否越界新增对象/字段/枚举/动作/页面，是否引入禁止的依赖、构建链或范围。
-3. 是否逐条满足当前任务 `done_when`；有无自证、伪证据、跳过验证、文档声称已完成但实际未完成。
-4. 对工具/代码改动，检查输入边界、失败是否 fail-closed、是否误用凭据、是否可被主 AI 绕开门禁。
+3. 是否逐条满足当前任务 `done_when`；有无自证、伪证据、跳过验证、文档声称已完成但实际未完成。若 `done_when` 要求合并前把证据写入 `计划锚/EVIDENCE/`，核对当前 head 是否已包含该证据提交，并独立运行或读取实际文件复核证据，不得只采信证据文件里的自述；最终审核通过报告、批准链接、合并记录等只能在审核/批准/合并后生成的元数据，按 `done_when` 允许在合并后补录。
+4. 对工具/代码改动，检查输入边界、失败是否 fail-closed、是否误用凭据、是否可被主 AI 绕开门禁；若任务要求自动化测试，运行对应测试命令并在 `tests` 检查项记录实际命令和结果。
 5. 对业务/设计/原型改动，检查是否偏离计划顺序、门禁或业务口径。
 6. 列明你未检查的范围，不要声称做了没有做的事。
 
@@ -331,7 +334,7 @@ def render_prompt(brief: dict) -> str:
 ```
 输出规则：
 - `verdict` 只能是 `pass` 或 `needs_changes`。任何 blocker、任何 fail、核心路径未验证、范围越界或 CI 未成功，都必须为 `needs_changes`。
-- `verdict=pass` 要求 `blocking_findings` 为空、`checks` 中 `scope_boundary` 与 `plan_anchor_validation` 都为 `pass`、所有 checks 状态只能为 `pass` 或 `not_applicable`（`not_applicable` 必须在 evidence 说明原因）。
+- `verdict=pass` 要求 `blocking_findings` 为空、必须给出 `scope_boundary`、`plan_anchor_validation`、`business_alignment`、`tests` 四项检查，且 `scope_boundary`/`plan_anchor_validation`/`business_alignment` 都为 `pass`、所有 checks 状态只能为 `pass` 或 `not_applicable`（`not_applicable` 必须在 evidence 说明原因）。
 - 不得输出 secrets/token；不得修改工作树；不得做任何 GitHub 写操作。只依据事实，不迎合主 AI。
 
 ## 本次 PR 事实与任务锚（review brief）
@@ -423,7 +426,7 @@ def validate_report(
     if report.get("schema_version") != 1:
         errors.append("schema_version 必须为 1")
     verdict = report.get("verdict")
-    if verdict not in {"pass", "needs_changes"}:
+    if not isinstance(verdict, str) or verdict not in {"pass", "needs_changes"}:
         errors.append("verdict 只能是 pass 或 needs_changes")
     elif verdict != "pass":
         errors.append(
@@ -457,7 +460,7 @@ def validate_report(
                 continue
             if cid in check_statuses:
                 errors.append(f"checks 出现重复 id：{cid}")
-            if status not in ALLOWED_CHECK_STATUSES:
+            if not isinstance(status, str) or status not in ALLOWED_CHECK_STATUSES:
                 errors.append(f"checks[{cid}].status 非法：{status!r}")
             if not isinstance(evidence, str) or not evidence.strip():
                 errors.append(f"checks[{cid}].evidence 必须是非空字符串")
@@ -484,6 +487,9 @@ def validate_report(
     if verdict == "pass":
         if blockers:
             errors.append("verdict=pass 但 blocking_findings 非空")
+        for required in REQUIRED_CHECKS:
+            if required not in check_statuses:
+                errors.append(f"verdict=pass 但缺少必备检查项：{required}")
         for required in REQUIRED_PASS_CHECKS:
             if check_statuses.get(required) != "pass":
                 errors.append(f"verdict=pass 但缺少 pass 的必备检查：{required}")
@@ -533,14 +539,31 @@ def session_worktree(session_id: str, expected_head: str) -> Path:
 
 
 def hereviewer_reviews(slug: str, pr_number: int) -> list[dict]:
-    proc = run(["gh", "api", f"repos/{slug}/pulls/{pr_number}/reviews?per_page=100"])
-    try:
-        data = json.loads(proc.stdout)
-    except json.JSONDecodeError as exc:
-        raise GateError(f"读取 PR reviews 返回非法 JSON：{exc}") from exc
-    if not isinstance(data, list):
-        raise GateError("读取 PR reviews 返回非列表")
-    return [r for r in data if (r.get("user") or {}).get("login") == REVIEWER_ACCOUNT]
+    reviews: list[dict] = []
+    page = 1
+    while True:
+        proc = run(
+            ["gh", "api", f"repos/{slug}/pulls/{pr_number}/reviews?per_page=100&page={page}"]
+        )
+        try:
+            data = json.loads(proc.stdout)
+        except json.JSONDecodeError as exc:
+            raise GateError(f"读取 PR reviews 返回非法 JSON：{exc}") from exc
+        if not isinstance(data, list):
+            raise GateError("读取 PR reviews 返回非列表")
+        if not data:
+            break
+        reviews.extend(item for item in data if isinstance(item, dict))
+        if len(data) < 100:
+            break
+        page += 1
+        if page > 100:
+            raise GateError("PR reviews 分页超过 100 页，拒绝继续")
+    return [
+        r
+        for r in reviews
+        if str((r.get("user") or {}).get("login") or "").lower() == REVIEWER_ACCOUNT
+    ]
 
 
 def approval_gate(

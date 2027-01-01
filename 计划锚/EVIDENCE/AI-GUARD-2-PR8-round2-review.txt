@@ -1,0 +1,65 @@
+审核结论：`needs_changes`。
+
+实际运行并复核的只读命令与结论：
+- `git rev-parse HEAD`、`git status --porcelain`：HEAD 为 `1f599009b4c08037e28da7502c6acd3231d5991e`（与 brief 一致），工作树干净（审核后复查仍为空）。
+- `git diff --name-status c789ca4b7f048c0fde16fb32fb88fae18882946f...HEAD`、`git show` 核对提交拆分：共 6 个改动文件，全部落在 base 任务 `AI-GUARD-1` 的 `allowed_paths`（`计划锚/**`、`tools/**`、`.github/**`、`AGENTS.md`）内；`设计/S1/**`、`DELIVERABLES.csv`、`TRACEABILITY.csv` 均无改动；锚变更在独立提交 `48d7c0b` 先行提交。范围检查通过。
+- `python -B tools/check_plan_anchor.py` 与 `python -B tools/check_plan_anchor.py --diff-base c789ca4b7f048c0fde16fb32fb88fae18882946f`：均输出“计划锚检查通过”（使用 `-B` 避免产生字节码文件）；CI 结论按 brief 的 `plan_anchor_ci_green=true` 记录。
+- `python -B tools/review_gate.py --help`、`ast.parse` 语法解析，以及 `PYTHONDONTWRITEBYTECODE=1 python -B` 对 `validate_report` 等纯函数做只读测试：函数可导入、非 pass 报告/SHA 不符/blocker 非空能被拒绝；但发现 `pass` 报告仅含 `scope_boundary`、`plan_anchor_validation` 两项 check（缺 `business_alignment`）仍返回空错误列表（放行）。
+- `git ls-tree -r --name-only HEAD 计划锚/EVIDENCE` 与 `git diff --stat`：当前 head 的 `计划锚/EVIDENCE/` 无任何新增实测证据文件，任务 `done_when` 第 3 条要求的“实测完整流程并把命令输出、报告与批准链接写入 `计划锚/EVIDENCE/`”在 head 上未完成、未落盘；流程文档把证据推迟到后续证据 PR，但不能替代任务 `done_when` 的验收依据。
+- 只读核实了 `orca agent read/show --help` 与 JSON 字段结构（`places[0].state/worktreeId`、`result.entries` 等与实际结构吻合），`gh pr merge --help` 确认 `--match-head-commit` 参数存在。全程未使用 Docker、未使用 hereviewer 凭据、未做任何 GitHub 写操作或文件改动。
+
+```json
+{
+  "schema_version": 1,
+  "verdict": "needs_changes",
+  "pr_number": 8,
+  "head_sha": "1f599009b4c08037e28da7502c6acd3231d5991e",
+  "base_sha": "c789ca4b7f048c0fde16fb32fb88fae18882946f",
+  "task_id": "AI-GUARD-2",
+  "reviewed_at": "2027-01-01T22:20:36+08:00",
+  "summary": "范围与计划锚校验通过，但 done_when 第3条要求的完整流程实测证据未写入计划锚/EVIDENCE/，且门禁工具会放行缺少业务对齐检查项的 pass 报告，不能进入正式批准。",
+  "checks": [
+    {
+      "id": "scope_boundary",
+      "status": "pass",
+      "evidence": "git diff --name-status base...HEAD 实际改动 6 个文件（AGENTS.md、tools/review_gate.py、计划锚/DECISIONS.md、计划锚/PLAN_ANCHOR.toml、计划锚/README.md、计划锚/第三审核Agent与合并流程.md），全部在 base 任务 AI-GUARD-1 的 allowed_paths 内；设计/S1、DELIVERABLES.csv、TRACEABILITY.csv 未改动，锚切换单独提交于 48d7c0b。"
+    },
+    {
+      "id": "plan_anchor_validation",
+      "status": "pass",
+      "evidence": "python -B tools/check_plan_anchor.py 与 python -B tools/check_plan_anchor.py --diff-base c789ca4b7f048c0fde16fb32fb88fae18882946f 均返回“计划锚检查通过”；brief 中 plan-anchor CI 为 COMPLETED/SUCCESS 且 plan_anchor_ci_green=true（未自行调用 gh 查询远端 CI）。"
+    },
+    {
+      "id": "business_alignment",
+      "status": "fail",
+      "evidence": "done_when 第3条要求在新治理 PR 实测完整流程并将命令输出、报告与批准链接写入 计划锚/EVIDENCE/，但 HEAD 的 计划锚/EVIDENCE/ 仅有 6 个既有文件、无任何本次实测记录，流程文档步骤7自行把证据推迟到合并后的后续 PR；同时 review_gate.validate_report 对缺少 business_alignment 检查项的 pass 报告返回无错误，与 done_when 第2条“核验缺项时不得进入正式批准”不符。业务资产/设计文件未改动、未发现违禁依赖。"
+    },
+    {
+      "id": "tests",
+      "status": "fail",
+      "evidence": "PR 未提供 tools/review_gate.py 的自动化测试或落盘测试证据；本审核仅用 python -B 内存测试了 validate_report 部分正反例（并复现放行缺 business_alignment 的报告缺陷），approve 的 Docker 提交批准与 merge 的真实 GitHub 合并在只读权限下无法验证，也无已有实测输出证据。"
+    }
+  ],
+  "blocking_findings": [
+    {
+      "file": "计划锚/第三审核Agent与合并流程.md",
+      "detail": "done_when 第3条明确要求在新治理 PR 实测 Orca 第三审核→hereviewer 正式批准→主 AI 合并完整流程，并把命令输出、报告与批准链接作为证据写入 计划锚/EVIDENCE/。但 HEAD 上 git ls-tree 显示 计划锚/EVIDENCE/ 没有任何新增实测记录，本 PR 也尚未完成批准与合并；文档步骤7/ADR 后续说明自行把证据推迟到后续证据 PR，未满足本任务 done_when 与 AGENTS.md 红线6（没有证据不能标完成/通过）。任务 done_when 的修改或豁免须由用户确认并先改锚，不能由 AI 在文档中单方面顺延。可在另一个先行治理 PR 上用本分支工具实测后，把完整证据提交进本 PR 的 计划锚/EVIDENCE/，或请用户先确认修订 done_when 与锚。"
+    },
+    {
+      "file": "tools/review_gate.py",
+      "detail": "validate_report 的 REQUIRED_PASS_CHECKS 仅包含 ('scope_boundary', 'plan_anchor_validation')。实测用 python -B 调用 validate_report，对仅含这两项 check、verdict='pass'、其余字段合法的报告返回 []（无错误）；这意味着未报告业务对齐核验（提示词要求的 business_alignment）的“核验缺项”报告仍可通过 approval_gate 进入 hereviewer 正式批准，违背 done_when 第2条。建议将 business_alignment（及约定的必备核验项）纳入必查且必须为 pass 的检查集合，并同步补齐对应测试/自检记录。"
+    }
+  ],
+  "non_blocking_findings": [
+    "tools/review_gate.py 的 validate_report 中 `verdict not in {\"pass\",\"needs_changes\"}` 与 `status not in ALLOWED_CHECK_STATUSES` 在 verdict/status 为 list/dict 等不可哈希 JSON 值时会抛 TypeError 而非 GateError（虽非零退出仍 fail-closed，但报错不友好），建议先校验 isinstance(..., str)。",
+    "tools/review_gate.py 的 hereviewer_reviews 只请求 `?per_page=100` 第一页，没有像 list_pr_files 那样分页；若同一 PR 上 hereviewer reviews 超过 100 条，可能漏掉旧 CHANGES_REQUESTED 或当前 APPROVED。建议分页或当返回满 100 条时 fail-closed。",
+    "docker_hereviewer_approve 允许通过环境变量 CAISHUI_REVIEWER_DOCKER_IMAGE 覆盖会挂载 hereviewer 令牌卷的镜像；虽然文档第4节已说明主 AI 宿主权限边界，建议正式流程固定该镜像或在使用覆盖时要求显式确认。"
+  ],
+  "not_reviewed": [
+    "Docker 批准调用链（docker_hereviewer_approve 的镜像 chenp/synthadoc:1.6.0 内 python/CA 证书可用性、卷内 /reviewer/token 实际路径与挂载、--dns 8.8.8.8 连通性），因只读约束明确禁止运行 Docker 而未执行。",
+    "未使用 gh 或任何凭据独立查询 GitHub 上 PR #8 的实时 statusCheckRollup、reviews、分支保护规则或评论（plan-anchor CI 结论取自 brief 的 ci 与 plan_anchor_ci_green 字段）。",
+    "未读取主 AI 聊天记录、其他 Orca 会话消息内容、scratch/ 或 D:\\caishui-pilot（仅检查了 orca CLI 返回的 JSON 键结构）。",
+    "设计/S1/** 各文件内容本身未做业务复审（本 diff 未改动它们）。"
+  ]
+}
+```
