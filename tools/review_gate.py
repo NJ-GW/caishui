@@ -96,13 +96,55 @@ def get_pr(number: int, slug: str | None = None) -> dict:
     slug = slug or repo_slug()
     fields = (
         "number,title,url,state,isDraft,author,baseRefName,baseRefOid,headRefName,"
-        "headRefOid,mergeable,mergeStateStatus,files,statusCheckRollup,reviewDecision,reviews,mergedAt"
+        "headRefOid,mergeable,mergeStateStatus,statusCheckRollup,reviewDecision,reviews,mergedAt"
     )
     proc = run(["gh", "pr", "view", str(number), "--repo", slug, "--json", fields])
     try:
-        return json.loads(proc.stdout)
+        pr = json.loads(proc.stdout)
     except json.JSONDecodeError as exc:
         raise GateError(f"gh pr view 返回非法 JSON：{exc}") from exc
+    # gh pr view 的 GraphQL files 连接最多返回 100 个文件；改用 REST 分页，
+    # 避免超过 100 个改动时漏掉越界路径。
+    pr["files"] = list_pr_files(slug, int(pr["number"]))
+    return pr
+
+
+def list_pr_files(slug: str, number: int) -> list[dict]:
+    files: list[dict] = []
+    seen: set[str] = set()
+    page = 1
+    while True:
+        endpoint = f"repos/{slug}/pulls/{number}/files?per_page=100&page={page}"
+        proc = run(["gh", "api", endpoint])
+        try:
+            data = json.loads(proc.stdout)
+        except json.JSONDecodeError as exc:
+            raise GateError(f"读取 PR 文件列表返回非法 JSON：{exc}") from exc
+        if not isinstance(data, list):
+            raise GateError("读取 PR 文件列表返回非列表")
+        if not data:
+            break
+        for item in data:
+            if not isinstance(item, dict) or not item.get("filename"):
+                continue
+            path = str(item["filename"])
+            if path in seen:
+                continue
+            seen.add(path)
+            files.append(
+                {
+                    "path": path,
+                    "changeType": item.get("status", ""),
+                    "additions": item.get("additions", 0),
+                    "deletions": item.get("deletions", 0),
+                }
+            )
+        if len(data) < 100:
+            break
+        page += 1
+        if page > 100:
+            raise GateError("PR 文件列表分页超过 100 页，拒绝继续")
+    return files
 
 
 def read_file_at(ref: str, rel: str, slug: str) -> str:
@@ -305,16 +347,22 @@ __BRIEF_JSON__
     return prompt
 
 
-def find_report_in_text(text: str) -> dict | None:
+def report_blocks_in_text(text: str) -> list[dict]:
+    reports: list[dict] = []
     blocks = re.findall(r"```json\s*(.*?)\s*```", text, flags=re.DOTALL | re.IGNORECASE)
-    for block in reversed(blocks):
+    for block in blocks:
         try:
             value = json.loads(block.strip())
         except json.JSONDecodeError:
             continue
         if isinstance(value, dict) and "schema_version" in value and "verdict" in value:
-            return value
-    return None
+            reports.append(value)
+    return reports
+
+
+def find_report_in_text(text: str) -> dict | None:
+    reports = report_blocks_in_text(text)
+    return reports[0] if len(reports) == 1 else None
 
 
 def extract_orca_report(session_id: str) -> dict:
@@ -329,17 +377,31 @@ def extract_orca_report(session_id: str) -> dict:
     if not isinstance(result, dict):
         raise GateError(f"Orca 会话 {session_id} 没有 result 数据")
     entries = result.get("entries") or []
-    for entry in reversed(entries):
-        if entry.get("kind") == "message" and entry.get("role") == "assistant":
-            report = find_report_in_text(str(entry.get("text") or ""))
-            if report is not None:
-                return report
     errors = [str(e.get("text")) for e in entries if e.get("kind") == "error"]
     tail = f"\n最后错误：{errors[-1][:500]}" if errors else ""
-    raise GateError(
-        f"Orca 会话 {session_id} 中没有找到第三审核 Agent 的结构化 JSON 报告"
-        f"（需要 kind=message、role=assistant 的消息内含唯一/最后一个 ```json 结论块）。{tail}"
-    )
+    assistant_entries = [
+        entry
+        for entry in entries
+        if entry.get("kind") == "message" and entry.get("role") == "assistant"
+    ]
+    if not assistant_entries:
+        raise GateError(
+            f"Orca 会话 {session_id} 中没有 assistant 消息，无法取得第三审核报告。{tail}"
+        )
+    # 只接受最后一条 assistant 消息，且其中只能有一个结构化报告块；
+    # 防止审核者先写 pass 报告、后在后续消息改判但未重新输出 JSON 时被沿用旧结论。
+    final_text = str(assistant_entries[-1].get("text") or "")
+    reports = report_blocks_in_text(final_text)
+    if not reports:
+        raise GateError(
+            f"Orca 会话 {session_id} 的最后一条 assistant 消息中没有第三审核结构化 JSON 报告。{tail}"
+        )
+    if len(reports) > 1:
+        raise GateError(
+            f"Orca 会话 {session_id} 的最后一条 assistant 消息包含 {len(reports)} 个结构化报告块，"
+            "无法确定最终结论；需要重新进行独立审核。"
+        )
+    return reports[0]
 
 
 def validate_report(
@@ -360,8 +422,13 @@ def validate_report(
         errors.append("报告缺少字段：" + ", ".join(missing))
     if report.get("schema_version") != 1:
         errors.append("schema_version 必须为 1")
-    if report.get("verdict") not in {"pass", "needs_changes"}:
+    verdict = report.get("verdict")
+    if verdict not in {"pass", "needs_changes"}:
         errors.append("verdict 只能是 pass 或 needs_changes")
+    elif verdict != "pass":
+        errors.append(
+            f"verdict={verdict!r} 不是 pass；门禁只接受 pass 报告，必须修复后重新独立审核"
+        )
     if report.get("pr_number") != pr_number:
         errors.append(f"pr_number 不匹配：报告 {report.get('pr_number')!r}，当前 PR {pr_number}")
     if report.get("head_sha") != head_sha:
@@ -414,7 +481,7 @@ def validate_report(
     violations = scope_violations(files, base_task)
     if violations:
         errors.append("PR 改动越出 base 任务 allowed_paths：" + ", ".join(violations))
-    if report.get("verdict") == "pass":
+    if verdict == "pass":
         if blockers:
             errors.append("verdict=pass 但 blocking_findings 非空")
         for required in REQUIRED_PASS_CHECKS:
@@ -486,6 +553,9 @@ def approval_gate(
         raise GateError(f"PR #{pr.get('number')} 不是 open 状态：{pr.get('state')}")
     if pr.get("isDraft"):
         raise GateError("草稿 PR 不能进入正式批准/合并")
+    author = ((pr.get("author") or {}).get("login") or "")
+    if author.lower() == REVIEWER_ACCOUNT:
+        raise GateError("PR 作者是 hereviewer，hereviewer 不能批准自己的 PR")
     base_sha = str(pr.get("baseRefOid") or "")
     head_sha = str(pr.get("headRefOid") or "")
     base_anchor, base_task = load_anchor_at(base_sha, slug)
@@ -517,11 +587,14 @@ def approval_gate(
 
 def ensure_no_hereviewer_rejection(slug: str, pr_number: int, head_sha: str) -> list[dict]:
     reviews = hereviewer_reviews(slug, pr_number)
-    current = [r for r in reviews if r.get("commit_id") == head_sha]
-    if any(r.get("state") == "CHANGES_REQUESTED" for r in current):
+    rejected = [r for r in reviews if str(r.get("state") or "").upper() == "CHANGES_REQUESTED"]
+    if rejected:
+        commits = ", ".join(sorted({str(r.get("commit_id") or "?")[:8] for r in rejected}))
         raise GateError(
-            "hereviewer 已在当前 head 上提交 CHANGES_REQUESTED；不能自动批准或绕过，需用户介入。"
+            f"hereviewer 在本 PR 上提交过 CHANGES_REQUESTED（提交：{commits}），"
+            "无论发生在旧 head 还是当前 head，未撤销前都不能自动批准或合并；需用户处理。"
         )
+    current = [r for r in reviews if r.get("commit_id") == head_sha]
     return current
 
 
@@ -623,8 +696,10 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     else:
         print("范围越界：无")
     print("plan-anchor CI：" + ("SUCCESS" if brief["plan_anchor_ci_green"] else "未成功/待完成/缺失"))
+    if brief["scope_violations"]:
+        raise GateError("PR 存在范围越界，拒绝派发第三审核；先修正改动路径。")
     if not brief["plan_anchor_ci_green"]:
-        print("注意：先等待 plan-anchor CI 在 head 上成功，再派发第三审核。")
+        raise GateError("plan-anchor 在 head 上未成功，暂不能派发第三审核；先等待或修复 CI。")
     return 0
 
 
