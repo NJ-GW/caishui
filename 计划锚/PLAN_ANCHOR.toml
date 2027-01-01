@@ -29,7 +29,7 @@ deliverables = []
 done_when = [
   "按 ADR-0005 落文：第三审核 Agent 只读业务资产、任务锚与 PR diff 并独立验证，输出绑定 PR/head/task 的结构化结论；主 AI 只见结论，不代替它判断",
   "提供可复核的派发提示词、报告校验与合并前置校验工具；工具不保存 hereviewer 令牌；verdict=needs_changes 或核验缺项时不得进入正式批准",
-  "在新治理 PR 上实测一次完整流程：Orca 第三审核 Agent 审核 → hereviewer 形式批准 → 主 AI 合并；记录命令输出、报告与批准链接，证据写入 计划锚/EVIDENCE/",
+  "在新治理 PR 上实测一次完整流程：PR 提交后，先把当前 head 可得的实测证据（命令输出、测试结果、第三审核报告等）写入 计划锚/EVIDENCE/ 并提交到本 PR；含证据的 head 经新一轮 Orca 第三审核 Agent 审核通过、hereviewer 在当前 head 正式批准后，主 AI 才合并；最终第三审核通过报告、hereviewer 批准链接与合并记录在合并后通过证据 PR 补录留档（证据 PR 同样走完整流程）",
   "不改变设计/S1 内容、不改变 D-1～D-7/W-1～W-4 状态、不改变 DELIVERABLES.csv 的交付物状态；完成后由用户决定下一任务",
 ]
 
